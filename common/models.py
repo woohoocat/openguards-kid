@@ -252,6 +252,7 @@ _ZERO_DURATION_TYPES = frozenset(
         EventType.UNLOCK_REQUEST,
     }
 )
+_ALLOWED_WARN_BEFORE_MIN = frozenset({10, 5, 1})
 _WARNING_SECONDS = frozenset({600, 300, 60})
 _LOCK_REASONS = frozenset(r.value for r in LockReason)
 
@@ -324,6 +325,16 @@ class TimeRules(_Wire):
     warn_before_min: tuple[NonNegInt, ...]
     grace_sec: NonNegInt
     idle_timeout_sec: NonNegInt
+    @field_validator("warn_before_min")
+    @classmethod
+    def _check_warn_before_min(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        """CONTRACT 7: every item in {10, 5, 1}, no duplicates (empty is allowed)."""
+        invalid = sorted(set(value) - _ALLOWED_WARN_BEFORE_MIN)
+        if invalid:
+            raise ValueError(f"warn_before_min items must be in {{10, 5, 1}}, got: {invalid}")
+        if len(set(value)) != len(value):
+            raise ValueError("warn_before_min must not contain duplicates")
+        return value
 
 
 class AppRule(_Wire):

@@ -1,4 +1,3 @@
-
 # OpenGuard Kids — CONTRACT v1.0 (single source of truth, FROZEN)
 
 Changes only via the commander: bump version, list affected files.
@@ -107,4 +106,13 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
 ## 6. Heartbeat (every 60 s)
 
 - Request: `{policy_version:int (0 if none), quota_used_sec:int, locked:bool, agent_version:str, command_results:[{command_id, status: applied|rejected|expired}]}`
-- Response: `{latest_policy_version:int, commands:[Command]}`
+- Response: `{latest_policy_version:int, commands:[Command]}
+
+## 7. Amendments (v1.1)
+
+- Domain fields: syntax-only validation (no Public Suffix List). `domains[].domain` is a registrable domain by server convention; `always_allow` and `doh_block` are plain hostnames. All three match the host itself and all its subdomains.
+- warn_before_min: every item must be in {10, 5, 1}, no duplicates. quota_warning.duration_sec = minutes * 60.
+- Signed objects: the agent verifies the RAW received dict, never a re-serialized model. The server stores policy/command body_json as the exact signed text and serves it verbatim. Strings are never transformed (no case or Unicode normalization) after signing.
+- batch_content_hash is computed by the server over to_wire(validated events), never over raw request text.
+- unlock_request.subject: an exe name or a domain; either syntax is accepted.
+- Added allowed dependency: tzdata (needed by zoneinfo on Windows).

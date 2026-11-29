@@ -499,6 +499,17 @@ def test_group_budget_absent_category_is_ok() -> None:
     data = change(make_policy_dict(), "time.group_budget_min", {})
     assert Policy.model_validate(data).time.group_budget_min == {}
 
+@pytest.mark.parametrize("warn", [[10, 5, 1], [5], []])
+def test_warn_before_min_valid(warn: list[int]) -> None:
+    data = change(make_policy_dict(), "time.warn_before_min", warn)
+    assert list(Policy.model_validate(data).time.warn_before_min) == warn
+
+
+@pytest.mark.parametrize("warn", [[3], [10, 10]])
+def test_warn_before_min_invalid(warn: list[int]) -> None:
+    # [3] is outside {10, 5, 1}; [10, 10] contains a duplicate (CONTRACT section 7).
+    with pytest.raises(ValidationError):
+        Policy.model_validate(change(make_policy_dict(), "time.warn_before_min", warn))
 
 # ---- sha256 / app rules ----
 
