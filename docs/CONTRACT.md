@@ -1,4 +1,4 @@
-# OpenGuard Kids — CONTRACT v1.4 (single source of truth)
+# OpenGuard Kids — CONTRACT v1.5 (single source of truth)
 
 Changes only via the commander: bump version, list affected files.
 
@@ -161,6 +161,10 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
 - Purge: 200 {events, ingested_batches, child_requests, commands} = deleted row counts. A second purge deletes earlier, unapplied purge_data commands.
 - Real agent MUST (the FakeAgent is the executable spec): persist handled command_ids across restarts; silently ignore commands with a bad signature (never report them rejected); freeze batch membership until acked; reject a policy version lower than the held one; verify the policy signature at enrollment.
 - Tests import the helpers as `tests.helpers`.
+
+## 7e. Amendments (v1.5)
+
+- App match (§3 "sha256 first, then name"), clarified: a rule matches by sha256 when the file hash equals rule.sha256, otherwise by name. EXCEPTION: a name match is ignored for a rule whose action is allow when rule.sha256 is set and the observed file hash is known and different (blocks an impostor reusing an allowed name). Block rules always match by name. Unknown observed hash (not computed yet) allows the name match.
 
 ## 8. HTTP/WebSocket API v1 (base /api/v1, JSON only, errors per §1)
 

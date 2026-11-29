@@ -138,3 +138,9 @@ Core: pytest, FakeClock, fake ports, `:memory:` store. Sync: integration tests a
 ## 13. Prompt order
 
 A1a clock, clock_guard (done) | A1b timecalc, matching (done) | A1c domains.py + usage.py | A1d evaluator.py (state machine, warnings, grace, grants) | A1e commands.py | A2a store.py | A2b sync client + ws worker | S9 categories (server, parallel) | A3 Windows adapters + service | A4 dns_proxy | A5 tray, IPC adapter, installer.
+
+## 14. Amendments (v1.1)
+
+- ClockGuard snapshot keys: trusted_ms, ref_wall_ms, ref_mono_ms (stored in kv key clock_guard). A restored guard starts with rolled_back False; the engine emits locked(clock_rollback) again if the rollback persists after a restart.
+- Mono going backwards inside one guard is treated as a reboot (re-anchor at trusted_ms).
+- App matching follows CONTRACT 7e (allow rules are vetoed by a known, different hash).
