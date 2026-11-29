@@ -133,35 +133,53 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
 - Consent is recorded as audit_log actions: `consent_pairing_code_created` (parent creates a pairing code), `device_enrolled`.
 - Retention proposals in PRIVACY.md are accepted.
 
+
+
+## 7c. Amendments (v1.3)
+
+- "Verbatim" (§7) = values are never transformed after signing. Re-serializing whitespace/key order is irrelevant because verification uses canonical_bytes on the parsed dict, so endpoints and WS may return parsed dicts (policy_dict, command_dict).
+- Run from repo root: `uvicorn app.main:create_app --factory --app-dir server`. Tests build the app with Settings(cookie_secure=False). Every router/WS gets DB sessions via deps.get_db or request.app.state.session_factory (never app.db.get_session).
+- Commands: TTL per §7b. A parent may POST only lock_now, unlock, add_time (purge_data only via the purge endpoint). Revoked device → 409 `device_revoked`.
+  "Outstanding" = status in {pending, delivered} and expires_at > now. Heartbeat and WS connect both deliver every outstanding command (pending→delivered + delivered_at; delivered ones are re-sent until acked). Outstanding commands past expires_at become `expired` lazily.
+  Results (heartbeat.command_results or WS ack) only update commands of THAT device in pending/delivered state; unknown or terminal ids are ignored. `applied` sets applied_at.
+  WS: one live connection per device (a new one replaces the old; old closed with code 1000). On connect the server first sends outstanding commands. Pushes (`command`, `policy_changed`) are best-effort; heartbeat is the reliable path. POST /devices/{id}/commands always answers status "pending".
+- Heartbeat: quota_used_sec, locked, agent_version are accepted but not persisted in v1. It updates devices.last_seen_at and last_policy_version_seen.
+- Events, check order: (1) hash = batch_content_hash([to_wire(e) for e in batch.events]); (2) batch_id already stored: other device or different hash → 409 `batch_conflict`, same → 200 {accepted:n, duplicate:true}; (3) every event.device_id == token device (422 `device_id_mismatch`), event.child_id == device's child (422 `child_id_mismatch`), policy_id exists AND belongs to that child (422 `unknown_policy_id`); (4) insert all events + the ingested_batches row in ONE transaction. Any failure stores nothing.
+- Child requests: more_time requires subject null; unblock_site requires subject (an exe name if it ends with ".exe", else a domain; same syntax rules as §1, else 422). Decision only on pending requests (else 409 `already_decided`). approved more_time → add_time command (minutes default 15, 1..120) to the requesting device. approved unblock_site → new policy version: domain → replace-or-add DomainRule {domain, category "uncategorized", action "allow", subdomains true, source "parent"}; exe in blocklist mode → remove rules with that name; in allowlist mode → add AppRule {rule_id new uuid4, name, sha256 null, category "uncategorized", action "allow", source "parent"}. denied → status only. Both set decided_at, decided_by, response_note and write audit "request_decided". Device GET /requests lists the requests of the device's child.
+- PUT policy body: any non-empty subset of {time, apps, web, always_allow}; invalid → 422 `invalid_policy`. After a new policy version the server sends {"type":"policy_changed","version":n} to every non-revoked device of the child (best-effort).
+- Purge: POST /children/{child_id}/purge {password}; wrong password → 401 `invalid_credentials` + audit "purge_denied"; procedure per §7b.
+- Retention values come from PRIVACY.md; run via `python -m app.jobs.retention` (scheduled externally); function `run_retention(session, now_ms) -> dict[str, int]`.
+
 ## 8. HTTP/WebSocket API v1 (base /api/v1, JSON only, errors per §1)
+
 Auth kinds: [S] parent session cookie `ogk_session` (HttpOnly, Secure, SameSite=Lax, 12 h) + header `X-CSRF-Token` on every POST/PUT/DELETE (missing/bad → 403 `csrf_failed`); [D] device `Authorization: Bearer <access_token>`; [-] none.
 Tokens: session = opaque 32-byte base64url, DB stores sha256 hex. csrf_token = base64url(HMAC-SHA256(token_secret, raw_session_token)). access_token = `b64u(json{"d":device_id,"exp":ms})` + "." + `b64u(HMAC-SHA256(token_secret, first_part))`, 15 min, stateless; each request also checks devices.revoked_at (revoked → 401 `device_revoked`; bad/expired → 401 `invalid_token`). refresh_token = opaque 32-byte, DB stores sha256 hex, 30 days sliding, NO rotation; revoked on device revoke. Pairing code = 8 chars from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, stored as sha256 of the uppercase code, single use, 10 min. Passwords ≥10 chars (else 422 `weak_password`), Argon2id. 5 failed logins → locked 15 min (423 `account_locked`). Rate limit → 429 `rate_limited`.
 
-| Method + path | Auth | Request → Response |
-|---|---|---|
-| POST /auth/register | - | {email,password} → 201 {parent_id}; dup → 409 `email_taken` |
-| POST /auth/login | - | {email,password} → 200 {parent_id,role,csrf_token} + cookie; bad → 401 `invalid_credentials` |
-| POST /auth/logout | S | → 204 |
-| GET /auth/me | S | → {parent_id,email,role,csrf_token} |
-| POST /children | S | {display_name,age_group?="6_11"} → 201 {child_id}; creates policy v1 |
-| GET /children | S | → [{child_id,display_name,age_group,devices:[{device_id,device_name,last_seen_at,revoked}]}] |
-| POST /children/{child_id}/pairing-codes | S | → 201 {code,expires_at} (shown once) |
-| DELETE /devices/{device_id} | S | → 204; sets revoked_at, revokes its refresh tokens |
-| GET /children/{child_id}/policy | S | → signed Policy (latest) |
-| PUT /children/{child_id}/policy | S | {time,apps,web,always_allow} → 201 signed Policy (version+1) |
-| GET /children/{child_id}/policy/history | S | → [{version,policy_id,created_at,created_by}] |
-| POST /devices/{device_id}/commands | S | {type,params} → 201 {command_id,status:"pending"} (also pushed over WS) |
-| GET /devices/{device_id}/commands | S | → [{command_id,type,status,issued_at,applied_at}] |
-| GET /children/{child_id}/requests | S | ?status= → [child_requests rows] |
-| POST /requests/{request_id}/decision | S | {decision:"approved"|"denied",note?,minutes?=15} → 200. approved more_time → issues add_time; approved unblock_site → new policy version allowing the subject |
-| POST /children/{child_id}/purge | S | {password} → 200 (see §7b purge) |
-| POST /enroll | - | {code,fingerprint_hash,device_name} → 201 {device_id,child_id,access_token,access_expires_at,refresh_token,refresh_expires_at,server_public_key,policy}; bad code → 400 `invalid_pairing_code` |
-| POST /token/refresh | - | {refresh_token} → {access_token,access_expires_at,refresh_expires_at}; bad → 401 `invalid_token` |
-| POST /heartbeat | D | §6 request → §6 response; updates last_seen_at / last_policy_version_seen, marks returned commands `delivered`, applies command_results |
-| GET /policy | D | → signed Policy (latest for the device's child) |
-| POST /events | D | EventBatch → 200 {accepted,duplicate} (§2 rules) |
-| POST /requests | D | {kind,subject?} → 201 {request_id} |
-| GET /requests | D | ?status= → the child's own requests incl. status, response_note |
-| WS /ws | D (Authorization header) | server→agent `{"type":"command","command":Command}` or `{"type":"policy_changed","version":n}`; agent→server `{"type":"ack","command_id":..,"status":"applied|rejected|expired"}` |
+| Method + path                           | Auth                     | Request → Response                                                                                                                                                                                |
+| --------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST /auth/register                     | -                        | {email,password} → 201 {parent_id}; dup → 409 `email_taken`                                                                                                                                    |
+| POST /auth/login                        | -                        | {email,password} → 200 {parent_id,role,csrf_token} + cookie; bad → 401 `invalid_credentials`                                                                                                   |
+| POST /auth/logout                       | S                        | → 204                                                                                                                                                                                             |
+| GET /auth/me                            | S                        | → {parent_id,email,role,csrf_token}                                                                                                                                                               |
+| POST /children                          | S                        | {display_name,age_group?="6_11"} → 201 {child_id}; creates policy v1                                                                                                                              |
+| GET /children                           | S                        | → [{child_id,display_name,age_group,devices:[{device_id,device_name,last_seen_at,revoked}]}]                                                                                                      |
+| POST /children/{child_id}/pairing-codes | S                        | → 201 {code,expires_at} (shown once)                                                                                                                                                              |
+| DELETE /devices/{device_id}             | S                        | → 204; sets revoked_at, revokes its refresh tokens                                                                                                                                                |
+| GET /children/{child_id}/policy         | S                        | → signed Policy (latest)                                                                                                                                                                          |
+| PUT /children/{child_id}/policy         | S                        | {time,apps,web,always_allow} → 201 signed Policy (version+1)                                                                                                                                      |
+| GET /children/{child_id}/policy/history | S                        | → [{version,policy_id,created_at,created_by}]                                                                                                                                                     |
+| POST /devices/{device_id}/commands      | S                        | {type,params} → 201 {command_id,status:"pending"} (also pushed over WS)                                                                                                                           |
+| GET /devices/{device_id}/commands       | S                        | → [{command_id,type,status,issued_at,applied_at}]                                                                                                                                                 |
+| GET /children/{child_id}/requests       | S                        | ?status= → [child_requests rows]                                                                                                                                                                  |
+| POST /requests/{request_id}/decision    | S                        | {decision:"approved"                                                                                                                                                                               |
+| POST /children/{child_id}/purge         | S                        | {password} → 200 (see §7b purge)                                                                                                                                                                 |
+| POST /enroll                            | -                        | {code,fingerprint_hash,device_name} → 201 {device_id,child_id,access_token,access_expires_at,refresh_token,refresh_expires_at,server_public_key,policy}; bad code → 400 `invalid_pairing_code` |
+| POST /token/refresh                     | -                        | {refresh_token} → {access_token,access_expires_at,refresh_expires_at}; bad → 401 `invalid_token`                                                                                               |
+| POST /heartbeat                         | D                        | §6 request → §6 response; updates last_seen_at / last_policy_version_seen, marks returned commands `delivered`, applies command_results                                                       |
+| GET /policy                             | D                        | → signed Policy (latest for the device's child)                                                                                                                                                   |
+| POST /events                            | D                        | EventBatch → 200 {accepted,duplicate} (§2 rules)                                                                                                                                                 |
+| POST /requests                          | D                        | {kind,subject?} → 201 {request_id}                                                                                                                                                                |
+| GET /requests                           | D                        | ?status= → the child's own requests incl. status, response_note                                                                                                                                   |
+| WS /ws                                  | D (Authorization header) | server→agent `{"type":"command","command":Command}` or `{"type":"policy_changed","version":n}`; agent→server `{"type":"ack","command_id":..,"status":"applied                                |
 
 Reports and changelog endpoints are defined later (dashboard step).
