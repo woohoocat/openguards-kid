@@ -116,3 +116,52 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
 - batch_content_hash is computed by the server over to_wire(validated events), never over raw request text.
 - unlock_request.subject: an exe name or a domain; either syntax is accepted.
 - Added allowed dependency: tzdata (needed by zoneinfo on Windows).
+
+## 7b. Amendments (v1.2)
+
+- Added allowed deps: fastapi, uvicorn, httpx, argon2-cffi, websockets.
+- First policy: when a child is created the server creates policy version 1 (default for age_group). The enrollment response carries the current signed policy, so an agent never emits events without a real policy_id. Event with unknown policy_id → 422 `unknown_policy_id`.
+- Ownership: children.parent_id is authoritative; every parent-side check joins through it. devices.parent_id is a denormalised copy set at enrollment. Non-owned or missing resources → 404 `not_found` (never 403).
+- Emails are stripped + lowercased by the service layer. ORM classes: PolicyRow, EventRow, CommandRow, others as in tables.py.
+- age_group: only "6_11" is allowed in v1.
+- Default policy (6_11): quota weekday 90 / weekend 120 min; schedule every day allowed 07:00–21:00 (slots 14..41 → "0"*14+"1"*28+"0"*6); group_budget_min {"games":45}; warn [10,5,1]; grace 60; idle 300; apps blocklist with no rules; category_actions: education allow, entertainment allow, social block, games block, inappropriate block, uncategorized allow; safesearch true; doh_block [dns.google, cloudflare-dns.com, mozilla.cloudflare-dns.com, dns.quad9.net, doh.opendns.com]; web.domains [] until the category table exists (Step 4); always_allow []; expires_at = issued_at + 30 days (automatic re-issue is deferred).
+- policy_id is DB-assigned and is part of the signed body: insert the row, flush to get policy_id, build + sign the body, then store body_json.
+- Command TTL (expires_at - issued_at): 10 minutes, except purge_data = 7 days (never re-issued).
+- domain_query: the agent emits at most one per subject per 60 s; blocked domains emit blocked_domain instead; exempt domains emit no event.
+- fingerprint_hash = lowercase sha256 hex of the Windows MachineGuid, computed on the agent.
+- Child-data purge = in ONE transaction delete events, ingested_batches, child_requests, commands (of that child's devices), keep children/devices/policies/audit_log, write one audit row `child_data_purged` (actor, ip), then issue purge_data to every non-revoked device. Requires password re-entry.
+- Consent is recorded as audit_log actions: `consent_pairing_code_created` (parent creates a pairing code), `device_enrolled`.
+- Retention proposals in PRIVACY.md are accepted.
+
+## 8. HTTP/WebSocket API v1 (base /api/v1, JSON only, errors per §1)
+Auth kinds: [S] parent session cookie `ogk_session` (HttpOnly, Secure, SameSite=Lax, 12 h) + header `X-CSRF-Token` on every POST/PUT/DELETE (missing/bad → 403 `csrf_failed`); [D] device `Authorization: Bearer <access_token>`; [-] none.
+Tokens: session = opaque 32-byte base64url, DB stores sha256 hex. csrf_token = base64url(HMAC-SHA256(token_secret, raw_session_token)). access_token = `b64u(json{"d":device_id,"exp":ms})` + "." + `b64u(HMAC-SHA256(token_secret, first_part))`, 15 min, stateless; each request also checks devices.revoked_at (revoked → 401 `device_revoked`; bad/expired → 401 `invalid_token`). refresh_token = opaque 32-byte, DB stores sha256 hex, 30 days sliding, NO rotation; revoked on device revoke. Pairing code = 8 chars from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, stored as sha256 of the uppercase code, single use, 10 min. Passwords ≥10 chars (else 422 `weak_password`), Argon2id. 5 failed logins → locked 15 min (423 `account_locked`). Rate limit → 429 `rate_limited`.
+
+| Method + path | Auth | Request → Response |
+|---|---|---|
+| POST /auth/register | - | {email,password} → 201 {parent_id}; dup → 409 `email_taken` |
+| POST /auth/login | - | {email,password} → 200 {parent_id,role,csrf_token} + cookie; bad → 401 `invalid_credentials` |
+| POST /auth/logout | S | → 204 |
+| GET /auth/me | S | → {parent_id,email,role,csrf_token} |
+| POST /children | S | {display_name,age_group?="6_11"} → 201 {child_id}; creates policy v1 |
+| GET /children | S | → [{child_id,display_name,age_group,devices:[{device_id,device_name,last_seen_at,revoked}]}] |
+| POST /children/{child_id}/pairing-codes | S | → 201 {code,expires_at} (shown once) |
+| DELETE /devices/{device_id} | S | → 204; sets revoked_at, revokes its refresh tokens |
+| GET /children/{child_id}/policy | S | → signed Policy (latest) |
+| PUT /children/{child_id}/policy | S | {time,apps,web,always_allow} → 201 signed Policy (version+1) |
+| GET /children/{child_id}/policy/history | S | → [{version,policy_id,created_at,created_by}] |
+| POST /devices/{device_id}/commands | S | {type,params} → 201 {command_id,status:"pending"} (also pushed over WS) |
+| GET /devices/{device_id}/commands | S | → [{command_id,type,status,issued_at,applied_at}] |
+| GET /children/{child_id}/requests | S | ?status= → [child_requests rows] |
+| POST /requests/{request_id}/decision | S | {decision:"approved"|"denied",note?,minutes?=15} → 200. approved more_time → issues add_time; approved unblock_site → new policy version allowing the subject |
+| POST /children/{child_id}/purge | S | {password} → 200 (see §7b purge) |
+| POST /enroll | - | {code,fingerprint_hash,device_name} → 201 {device_id,child_id,access_token,access_expires_at,refresh_token,refresh_expires_at,server_public_key,policy}; bad code → 400 `invalid_pairing_code` |
+| POST /token/refresh | - | {refresh_token} → {access_token,access_expires_at,refresh_expires_at}; bad → 401 `invalid_token` |
+| POST /heartbeat | D | §6 request → §6 response; updates last_seen_at / last_policy_version_seen, marks returned commands `delivered`, applies command_results |
+| GET /policy | D | → signed Policy (latest for the device's child) |
+| POST /events | D | EventBatch → 200 {accepted,duplicate} (§2 rules) |
+| POST /requests | D | {kind,subject?} → 201 {request_id} |
+| GET /requests | D | ?status= → the child's own requests incl. status, response_note |
+| WS /ws | D (Authorization header) | server→agent `{"type":"command","command":Command}` or `{"type":"policy_changed","version":n}`; agent→server `{"type":"ack","command_id":..,"status":"applied|rejected|expired"}` |
+
+Reports and changelog endpoints are defined later (dashboard step).
