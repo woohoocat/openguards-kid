@@ -1,0 +1,202 @@
+{
+  "description": "Golden vectors for common/signing.py (CONTRACT v1.0 sections 2 and 5). Ed25519 is deterministic, so signatures are reproducible from the seed.",
+  "private_key_seed_hex": "4f70656e4775617264204b69647320676f6c64656e2074657374207365656421",
+  "private_key_b64u": "T3Blbkd1YXJkIEtpZHMgZ29sZGVuIHRlc3Qgc2VlZCE",
+  "public_key_b64u": "0j-T2WLk6QFc9CQgVvKOLuL70ciGcYbBfQkxlp0GSdw",
+  "other_private_key_seed_hex": "4f70656e4775617264204b6964732057524f4e47206b65792073656564212121",
+  "other_public_key_b64u": "73iTVjduyh_L2FW9Cppbds0FZVGZARmSrWJOrA7F53Q",
+  "vectors": {
+    "policy": {
+      "body": {
+        "policy_id": 4021,
+        "version": 17,
+        "child_id": "3f2b8c1e-5a4d-4e2b-9c1a-7d6e5f4a3b2c",
+        "issued_at": 1795000000000,
+        "expires_at": 1795604800000,
+        "timezone": "Asia/Ho_Chi_Minh",
+        "time": {
+          "daily_quota_min": {
+            "weekday": 90,
+            "weekend": 120
+          },
+          "schedule": [
+            "000000000000001111111111111111111111111111000000",
+            "000000000000001111111111111111111111111111000000",
+            "000000000000001111111111111111111111111111000000",
+            "000000000000001111111111111111111111111111000000",
+            "000000000000001111111111111111111111111111000000",
+            "000000000000000011111111111111111111111111110000",
+            "000000000000000011111111111111111111111111110000"
+          ],
+          "group_budget_min": {
+            "games": 45
+          },
+          "warn_before_min": [
+            10,
+            5,
+            1
+          ],
+          "grace_sec": 60,
+          "idle_timeout_sec": 300
+        },
+        "apps": {
+          "mode": "blocklist",
+          "rules": [
+            {
+              "rule_id": "chặn-trò-chơi-01",
+              "name": "game.exe",
+              "sha256": null,
+              "category": "games",
+              "action": "block",
+              "source": "parent"
+            },
+            {
+              "rule_id": "a2",
+              "name": "launcher.exe",
+              "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "category": "games",
+              "action": "block",
+              "source": "default"
+            }
+          ]
+        },
+        "web": {
+          "category_actions": {
+            "education": "allow",
+            "entertainment": "allow",
+            "social": "block",
+            "games": "block",
+            "inappropriate": "block",
+            "uncategorized": "allow"
+          },
+          "domains": [
+            {
+              "domain": "youtube.com",
+              "category": "entertainment",
+              "action": "allow",
+              "subdomains": true,
+              "source": "default"
+            },
+            {
+              "domain": "hcmus.edu.vn",
+              "category": "education",
+              "action": "allow",
+              "subdomains": true,
+              "source": "parent"
+            }
+          ],
+          "safesearch": true,
+          "doh_block": [
+            "dns.google"
+          ]
+        },
+        "always_allow": [
+          "school.example.edu.vn"
+        ]
+      },
+      "canonical_bytes_utf8": "{\"always_allow\":[\"school.example.edu.vn\"],\"apps\":{\"mode\":\"blocklist\",\"rules\":[{\"action\":\"block\",\"category\":\"games\",\"name\":\"game.exe\",\"rule_id\":\"chặn-trò-chơi-01\",\"sha256\":null,\"source\":\"parent\"},{\"action\":\"block\",\"category\":\"games\",\"name\":\"launcher.exe\",\"rule_id\":\"a2\",\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"source\":\"default\"}]},\"child_id\":\"3f2b8c1e-5a4d-4e2b-9c1a-7d6e5f4a3b2c\",\"expires_at\":1795604800000,\"issued_at\":1795000000000,\"policy_id\":4021,\"time\":{\"daily_quota_min\":{\"weekday\":90,\"weekend\":120},\"grace_sec\":60,\"group_budget_min\":{\"games\":45},\"idle_timeout_sec\":300,\"schedule\":[\"000000000000001111111111111111111111111111000000\",\"000000000000001111111111111111111111111111000000\",\"000000000000001111111111111111111111111111000000\",\"000000000000001111111111111111111111111111000000\",\"000000000000001111111111111111111111111111000000\",\"000000000000000011111111111111111111111111110000\",\"000000000000000011111111111111111111111111110000\"],\"warn_before_min\":[10,5,1]},\"timezone\":\"Asia/Ho_Chi_Minh\",\"version\":17,\"web\":{\"category_actions\":{\"education\":\"allow\",\"entertainment\":\"allow\",\"games\":\"block\",\"inappropriate\":\"block\",\"social\":\"block\",\"uncategorized\":\"allow\"},\"doh_block\":[\"dns.google\"],\"domains\":[{\"action\":\"allow\",\"category\":\"entertainment\",\"domain\":\"youtube.com\",\"source\":\"default\",\"subdomains\":true},{\"action\":\"allow\",\"category\":\"education\",\"domain\":\"hcmus.edu.vn\",\"source\":\"parent\",\"subdomains\":true}],\"safesearch\":true}}",
+      "public_key_b64u": "0j-T2WLk6QFc9CQgVvKOLuL70ciGcYbBfQkxlp0GSdw",
+      "signature": "2w8FEXk1D5-GWdt4552aAkaK-Agx5a76S46cRQ6zpiIlxi-YG_SWewJfJVzW2rUEZe4UqqDZ5m9XIXGVUMwzCA"
+    },
+    "command": {
+      "body": {
+        "command_id": "0b9d7c6e-1f2a-4b3c-a4d5-e6f708192a3b",
+        "device_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+        "type": "add_time",
+        "params": {
+          "minutes": 30
+        },
+        "issued_at": 1795000000000,
+        "expires_at": 1795000300000,
+        "issued_by": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      },
+      "canonical_bytes_utf8": "{\"command_id\":\"0b9d7c6e-1f2a-4b3c-a4d5-e6f708192a3b\",\"device_id\":\"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\"expires_at\":1795000300000,\"issued_at\":1795000000000,\"issued_by\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"params\":{\"minutes\":30},\"type\":\"add_time\"}",
+      "public_key_b64u": "0j-T2WLk6QFc9CQgVvKOLuL70ciGcYbBfQkxlp0GSdw",
+      "signature": "TvynGY8-MWtCC9hm9_pTh-BoT1ftofP__9M_eO7rs7osLuHI64UM8lt_j1d2h9K0bwB1Zzn16dOw6AdXXfeLBw"
+    },
+    "event_batch": {
+      "batch": {
+        "batch_id": "d4f5a6b7-c8d9-4e0f-a1b2-c3d4e5f60718",
+        "events": [
+          {
+            "ts": 1795000001000,
+            "device_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+            "child_id": "3f2b8c1e-5a4d-4e2b-9c1a-7d6e5f4a3b2c",
+            "type": "app_start",
+            "subject": "chrome.exe",
+            "duration_sec": 0,
+            "policy_id": 4021
+          },
+          {
+            "ts": 1795000002000,
+            "device_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+            "child_id": "3f2b8c1e-5a4d-4e2b-9c1a-7d6e5f4a3b2c",
+            "type": "domain_query",
+            "subject": "youtube.com",
+            "duration_sec": 0,
+            "policy_id": 4021
+          },
+          {
+            "ts": 1795000900000,
+            "device_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+            "child_id": "3f2b8c1e-5a4d-4e2b-9c1a-7d6e5f4a3b2c",
+            "type": "quota_warning",
+            "subject": null,
+            "duration_sec": 300,
+            "policy_id": 4021
+          }
+        ]
+      },
+      "events_canonical_utf8": "[{\"child_id\":\"3f2b8c1e-5a4d-4e2b-9c1a-7d6e5f4a3b2c\",\"device_id\":\"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\"duration_sec\":0,\"policy_id\":4021,\"subject\":\"chrome.exe\",\"ts\":1795000001000,\"type\":\"app_start\"},{\"child_id\":\"3f2b8c1e-5a4d-4e2b-9c1a-7d6e5f4a3b2c\",\"device_id\":\"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\"duration_sec\":0,\"policy_id\":4021,\"subject\":\"youtube.com\",\"ts\":1795000002000,\"type\":\"domain_query\"},{\"child_id\":\"3f2b8c1e-5a4d-4e2b-9c1a-7d6e5f4a3b2c\",\"device_id\":\"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\"duration_sec\":300,\"policy_id\":4021,\"subject\":null,\"ts\":1795000900000,\"type\":\"quota_warning\"}]",
+      "content_hash": "32384a508ba71c947876ed4adeeec408cf84476e53121cc35ad2159ff73507bc"
+    }
+  },
+  "negative": {
+    "tampered_fields": [
+      {
+        "vector": "policy",
+        "path": ["time", "daily_quota_min", "weekday"],
+        "value": 91
+      },
+      {
+        "vector": "policy",
+        "path": ["apps", "rules", 0, "rule_id"],
+        "value": "chặn-trò-chơi-02"
+      },
+      {
+        "vector": "policy",
+        "path": ["web", "category_actions", "social"],
+        "value": "allow"
+      },
+      {
+        "vector": "command",
+        "path": ["params", "minutes"],
+        "value": 31
+      },
+      {
+        "vector": "command",
+        "path": ["type"],
+        "value": "lock_now"
+      }
+    ],
+    "wrong_public_key": {
+      "vector": "command",
+      "use": "other_public_key_b64u"
+    },
+    "float_bodies": [
+      {"ratio": 1.5},
+      {"nested": {"list": [1, 2.0]}},
+      {"ts": 1795000000000.0}
+    ],
+    "garbage_signatures": [
+      "",
+      "!!!not-base64!!!",
+      "AAAA",
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "====",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    ]
+  }
+}

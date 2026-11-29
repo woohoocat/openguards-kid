@@ -1,0 +1,24 @@
+eTLD+1 is not verifiable. Checking it needs the Public Suffix List, which is not an allowed dependency. Only syntax is enforced: lowercase ASCII/punycode labels, at least one dot, no IPs. Also, the contract's own example always_allow: ["school.example.edu.vn"] is not an eTLD+1, so I applied the same syntax check to always_allow and doh_block rather than a stricter rule. Should always_allow and doh_block follow the "registrable domain" rule at all?
+Uppercase domains are rejected, not normalized. The contract says "lowercase", but only UUIDs are explicitly "accept any case, normalize". Normalizing a signed object would change its canonical bytes.
+UUID normalization vs signatures. An uppercase UUID inside a signed Policy or Command is normalized on parse. Re-serializing then differs from the signed bytes. The agent should verify the signature against the raw received dict, or the contract should require lowercase for signed objects.
+quota_warning.duration_sec. I enforced {600, 300, 60} literally from the table. warn_before_min can hold other values (any non-negative int here), which would produce warnings that cannot be recorded as events.
+unlock_request.subject. "exe name/domain" cannot be disambiguated, because chrome.exe is also syntactically a valid domain. I accept any value valid as an exe name or a domain.
+Unspecified ranges.
+group_budget_min values use 0..1440, the same as the daily quota.
+warn_before_min items, grace_sec and idle_timeout_sec are only required to be ≥ 0.
+policy_id is any int.
+override_granted.duration_sec is any int ≥ 0, even though add_time implies 60..7200.
+version ≥ 1 is taken from "starts at 1".
+Enums not in §1. source, apps.mode and the heartbeat result status subset are Literal/validator based rather than new enums, per "never add enums".
+params typing. It is dict[str, StrictInt], since the only parameter in the contract is an int, and it also rejects floats and bools.
+Signature validation. Only the base64url-no-padding format is checked. The 64-byte Ed25519 length is left to the crypto layer.
+Out of scope for this file group.
+event.device_id == token device_id (the 422 case) is a server-side check.
+content_hash and canonical_bytes belong to §5.
+Environment.
+zoneinfo on Windows needs the tzdata package, which is not in the allowed dependency list.
+The test file inserts the project root into sys.path so a bare pytest run works without an __init__.py (no extra files allowed).
+Other assumptions.
+Frozen models are shallow: the dict fields stay mutable.
+Empty collections (rules, domains, warn_before_min, command_results, commands, always_allow) are allowed.
+rule_id is any non-empty string with no uniqueness check.
