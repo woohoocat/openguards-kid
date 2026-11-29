@@ -225,7 +225,7 @@ def create_child(body: CreateChildRequest, request: Request, db: DbSession, sett
 def list_children(db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]
 def create_pairing_code(child_id: str, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
 def revoke_device(device_id: str, request: Request, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> Response
-## server/app/routers/command.py
+## server/app/routers/commands.py
 class IssueCommandRequest
 async def post_command(device_id: str, body: IssueCommandRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
 def list_commands(device_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]

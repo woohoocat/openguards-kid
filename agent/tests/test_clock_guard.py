@@ -418,3 +418,80 @@ def test_quota_style_ten_minutes_during_three_hour_rollback() -> None:
         clock2.advance(MIN)
         end2 = guard2.check()
     assert end2.trusted_ms - start2.trusted_ms == 10 * MIN
+
+
+# ---------------------------------------------------------------- staircase
+
+
+def test_staircase_attack_cannot_stall_trusted_clock() -> None:
+    """Setting the wall clock back by 4.9 s on every check must not freeze time."""
+    clock, guard = make(tolerance_ms=5_000)
+    trusted = guard.check().trusted_ms
+    assert trusted == W0
+    for step in range(1, 201):
+        clock.advance(SEC)
+        # After a check the reference is (trusted, mono), so this is where the
+        # wall clock is expected; put it 4900 ms behind that.
+        clock.set_wall(trusted + SEC - 4_900)
+        result = guard.check()
+        assert result.drift_ms == -4_900
+        assert result.rolled_back is False
+        assert result.rollback_started is False
+        assert result.trusted_ms == trusted + SEC
+        assert result.trusted_ms == W0 + step * SEC
+        trusted = result.trusted_ms
+    assert trusted - W0 == 200 * SEC
+
+
+def test_staircase_at_exact_tolerance_is_also_not_a_stall() -> None:
+    clock, guard = make(tolerance_ms=5_000)
+    trusted = guard.check().trusted_ms
+    for _ in range(50):
+        clock.advance(SEC)
+        clock.set_wall(trusted + SEC - 5_000)
+        result = guard.check()
+        assert result.rolled_back is False
+        assert result.trusted_ms == trusted + SEC
+        trusted = result.trusted_ms
+
+
+def test_within_tolerance_rebaselines_reference_on_trusted_clock() -> None:
+    clock, guard = make()
+    clock.advance(MIN)
+    last = guard.check()
+    clock.set_wall(clock.wall_ms() - 4_000)  # behind, but inside tolerance
+    result = guard.check()
+    assert result.rolled_back is False
+    assert result.trusted_ms == last.trusted_ms
+    snap = guard.snapshot()
+    assert snap["ref_wall_ms"] == result.trusted_ms  # not the lagging wall clock
+    assert snap["ref_mono_ms"] == clock.mono_ms()
+
+    clock.advance(MIN)  # wall is now 4 s behind the trusted clock + 1 min
+    nxt = guard.check()
+    assert nxt.trusted_ms == last.trusted_ms + MIN
+    assert nxt.drift_ms == -4_000
+
+
+def test_within_tolerance_forward_wall_still_wins() -> None:
+    clock, guard = make()
+    clock.advance(MIN)
+    guard.check()
+    clock.set_wall(clock.wall_ms() + 3_000)
+    result = guard.check()
+    assert result.trusted_ms == clock.wall_ms()
+    assert guard.snapshot()["ref_wall_ms"] == result.trusted_ms
+
+
+def test_staircase_then_real_rollback_is_still_detected() -> None:
+    clock, guard = make()
+    trusted = guard.check().trusted_ms
+    for _ in range(10):
+        clock.advance(SEC)
+        clock.set_wall(trusted + SEC - 4_900)
+        trusted = guard.check().trusted_ms
+    clock.set_wall(clock.wall_ms() - 3 * HOUR)
+    result = guard.check()
+    assert result.rolled_back is True
+    assert result.rollback_started is True
+    assert result.trusted_ms == trusted

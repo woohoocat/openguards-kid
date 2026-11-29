@@ -1,4 +1,4 @@
-"""Pure app/domain matching against a validated Policy (CONTRACT sections 3 and 7).
+"""Pure app/domain matching against a validated Policy (CONTRACT sections 3, 7 and 7e).
 
 No I/O, no clock, inputs are never mutated. Hosts and rule domains are compared
 after ``normalize_host`` (lowercase, one trailing dot removed); a rule domain
@@ -124,9 +124,21 @@ def _find_app_rule(
             if rule.sha256 is not None and rule.sha256 == wanted:
                 return rule, "sha256"
     name = exe_name.lower()
+    wanted_hash = sha256.lower() if sha256 is not None else None
     for rule in apps.rules:
-        if rule.name.lower() == name:
-            return rule, "name"
+        if rule.name.lower() != name:
+            continue
+        # CONTRACT 7e: an allow rule pinned to a hash does not vouch for a file
+        # that reuses its name but has a known, different hash. Block rules
+        # always match by name; an unknown observed hash allows the name match.
+        if (
+            rule.action is Action.ALLOW
+            and rule.sha256 is not None
+            and wanted_hash is not None
+            and rule.sha256 != wanted_hash
+        ):
+            continue
+        return rule, "name"
     return None
 
 
@@ -134,7 +146,10 @@ def classify_app(apps: AppRules, exe_name: str, sha256: str | None) -> AppDecisi
     """Decide allow/block for an executable.
 
     Match order: sha256 (any rule with that hash, whatever the exe name), then
-    case-insensitive name. blocklist: matched rule's action, no match -> allow.
+    case-insensitive name. A name match is skipped for a rule whose action is
+    allow when the rule has a sha256 and the supplied sha256 is known and
+    different (CONTRACT 7e); block rules always match by name, and later name
+    matches are still tried. blocklist: matched rule's action, no match -> allow.
     allowlist: matched rule with action allow -> allow, anything else -> block.
     """
     found = _find_app_rule(apps, exe_name, sha256)

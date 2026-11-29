@@ -5,6 +5,12 @@ clock cannot be changed by the user, ``expected = wall0 + (mono_now - mono0)``
 is where the wall clock *should* be. The difference ``drift = wall_now -
 expected`` reveals user clock changes.
 
+Within tolerance the trusted clock is ``max(wall_now, expected, previous
+trusted)`` and the reference is re-baselined to ``(trusted, mono_now)``. It is
+never re-baselined to a wall reading that is behind the trusted clock, so
+setting the clock back by just under the tolerance on every check cannot
+stall the trusted clock.
+
 Reading of CONTRACT section 4 / LockReason ``clock_rollback``: this module only
 reports the rollback state; emitting the ``locked`` event is the caller's job.
 """
@@ -94,16 +100,23 @@ class ClockGuard:
         if drift < -self._tolerance_ms:
             # Wall clock is behind: do not trust it, keep the reference.
             rolled_back = True
-            candidate = expected
-        else:
-            # Within tolerance, or a forward jump (NTP fix, resume from sleep).
+            if expected > self._trusted_ms:
+                self._trusted_ms = expected
+        elif drift > self._tolerance_ms:
+            # Forward jump (NTP fix, resume from sleep): accept the wall clock
+            # and re-baseline on it.
             rolled_back = False
-            candidate = wall_now
+            if wall_now > self._trusted_ms:
+                self._trusted_ms = wall_now
             self._ref_wall_ms = wall_now
             self._ref_mono_ms = mono_now
-
-        if candidate > self._trusted_ms:
-            self._trusted_ms = candidate
+        else:
+            # Within tolerance: never fall behind what was already trusted or
+            # what monotonic time says, and re-baseline on the trusted value.
+            rolled_back = False
+            self._trusted_ms = max(wall_now, expected, self._trusted_ms)
+            self._ref_wall_ms = self._trusted_ms
+            self._ref_mono_ms = mono_now
 
         started = rolled_back and not self._rolled_back
         self._rolled_back = rolled_back

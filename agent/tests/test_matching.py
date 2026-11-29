@@ -479,3 +479,76 @@ def test_classify_app_does_not_mutate_inputs() -> None:
     classify_app(apps, "notepad.exe", SHA_A)
     classify_app(apps, "GAME.EXE", None)
     assert apps.model_dump() == before
+
+
+# --------------------------------------------------------------------------- #
+# classify_app: CONTRACT 7e (pinned allow rules vs. impostors reusing the name)
+# --------------------------------------------------------------------------- #
+
+
+def test_allowlist_pinned_allow_rule_same_name_different_hash_blocks() -> None:
+    apps = make_apps("allowlist", rule("a1", "word.exe", "allow", sha256=SHA_A))
+    assert classify_app(apps, "word.exe", SHA_B) == AppDecision(Action.BLOCK, None, "mode_default")
+
+
+def test_allowlist_pinned_allow_rule_supplied_hash_case_is_ignored() -> None:
+    apps = make_apps("allowlist", rule("a1", "word.exe", "allow", sha256=SHA_A))
+    assert classify_app(apps, "WORD.EXE", SHA_A.upper()) == AppDecision(Action.ALLOW, "a1", "sha256")
+    assert classify_app(apps, "word.exe", SHA_B.upper()) == AppDecision(Action.BLOCK, None, "mode_default")
+
+
+def test_allowlist_pinned_allow_rule_unknown_hash_allows_by_name() -> None:
+    apps = make_apps("allowlist", rule("a1", "word.exe", "allow", sha256=SHA_A))
+    assert classify_app(apps, "word.exe", None) == AppDecision(Action.ALLOW, "a1", "name")
+
+
+def test_allowlist_unpinned_allow_rule_ignores_supplied_hash() -> None:
+    apps = make_apps("allowlist", rule("a1", "word.exe", "allow", sha256=None))
+    assert classify_app(apps, "word.exe", SHA_B) == AppDecision(Action.ALLOW, "a1", "name")
+
+
+def test_allowlist_pinned_allow_rule_same_hash_other_file_name_allows_by_sha256() -> None:
+    apps = make_apps("allowlist", rule("a1", "word.exe", "allow", sha256=SHA_A))
+    assert classify_app(apps, "renamed.exe", SHA_A) == AppDecision(Action.ALLOW, "a1", "sha256")
+
+
+def test_blocklist_pinned_block_rule_same_name_different_hash_still_blocks() -> None:
+    apps = make_apps("blocklist", rule("a1", "game.exe", "block", sha256=SHA_A))
+    assert classify_app(apps, "game.exe", SHA_B) == AppDecision(Action.BLOCK, "a1", "name")
+
+
+def test_allowlist_pinned_block_rule_same_name_different_hash_still_blocks_by_rule() -> None:
+    apps = make_apps("allowlist", rule("a1", "game.exe", "block", sha256=SHA_A))
+    assert classify_app(apps, "game.exe", SHA_B) == AppDecision(Action.BLOCK, "a1", "name")
+
+
+def test_blocklist_pinned_allow_rule_different_hash_is_skipped_default_allow() -> None:
+    apps = make_apps("blocklist", rule("a1", "game.exe", "allow", sha256=SHA_A))
+    assert classify_app(apps, "game.exe", SHA_B) == AppDecision(Action.ALLOW, None, "mode_default")
+
+
+def test_skipped_allow_rule_falls_through_to_later_name_match() -> None:
+    apps = make_apps(
+        "blocklist",
+        rule("pinned_allow", "game.exe", "allow", sha256=SHA_A),
+        rule("block_any", "game.exe", "block"),
+    )
+    assert classify_app(apps, "game.exe", SHA_B) == AppDecision(Action.BLOCK, "block_any", "name")
+    # The impostor skip does not apply to the genuine file.
+    assert classify_app(apps, "game.exe", SHA_A) == AppDecision(Action.ALLOW, "pinned_allow", "sha256")
+
+
+def test_allowlist_skipped_pinned_rule_then_later_allow_rule_matches() -> None:
+    apps = make_apps(
+        "allowlist",
+        rule("pinned", "word.exe", "allow", sha256=SHA_A),
+        rule("generic", "word.exe", "allow", sha256=None),
+    )
+    assert classify_app(apps, "word.exe", SHA_B) == AppDecision(Action.ALLOW, "generic", "name")
+
+
+def test_impostor_rule_skipping_does_not_mutate_inputs() -> None:
+    apps = make_apps("allowlist", rule("a1", "word.exe", "allow", sha256=SHA_A))
+    before = apps.model_dump()
+    classify_app(apps, "word.exe", SHA_B)
+    assert apps.model_dump() == before
