@@ -1,0 +1,263 @@
+## common/__init__.py
+## common/models.py
+class EventType
+class Category
+class Action
+class CommandType
+class CommandStatus
+class RequestKind
+class RequestStatus
+class Role
+class LockReason
+def _normalize_uuid(value: object) -> str
+def _validate_domain(value: str) -> str
+def _validate_exe_name(value: str) -> str
+def _validate_b64url_nopad(value: str) -> str
+def _validate_timezone(value: str) -> str
+class _Wire
+def _check_window(issued_at: int, expires_at: int) -> None
+class Event
+def _check_type_rules(self) -> Self
+class EventBatch
+class DailyQuotaMin
+class TimeRules
+def _check_warn_before_min(cls, value: tuple[int, ...]) -> tuple[int, ...]
+class AppRule
+class AppRules
+class DomainRule
+class WebRules
+def _all_categories_present(cls, value: dict[Category, Action]) -> dict[Category, Action]
+class PolicyBody
+def _check_expiry(self) -> Self
+class Policy
+class CommandBody
+def _check_params_and_expiry(self) -> Self
+class Command
+class CommandResult
+def _status_subset(cls, value: CommandStatus) -> CommandStatus
+class HeartbeatRequest
+class HeartbeatResponse
+def to_wire(model: BaseModel) -> dict[str, Any]
+## common/signing.py
+def _b64u_encode(raw: bytes) -> str
+def _b64u_decode(text: str) -> bytes
+def _load_private_key(private_key_b64u: str) -> Ed25519PrivateKey
+def _load_public_key(public_key_b64u: str) -> Ed25519PublicKey
+def _plain(obj: Any, path: str) -> Any
+def canonical_bytes(obj: Any) -> bytes
+def generate_keypair() -> tuple[str, str]
+def sign(body: Mapping[str, Any], private_key_b64u: str) -> dict[str, Any]
+def verify(signed: Mapping[str, Any], public_key_b64u: str) -> bool
+def batch_content_hash(events: Sequence[Mapping[str, Any]]) -> str
+## common/tests/__init__.py
+## common/tests/test_models.py
+def make_event(**over: Any) -> dict[str, Any]
+def make_policy_dict() -> dict[str, Any]
+def make_command_dict(**over: Any) -> dict[str, Any]
+def change(base: dict[str, Any], path: str, value: Any) -> dict[str, Any]
+def assert_plain(obj: Any) -> None
+def test_enum_values_are_exact() -> None
+def test_models_are_frozen_and_forbid_extras() -> None
+def test_uuid_uppercase_is_normalized() -> None
+def test_uuid_invalid(bad: Any) -> None
+def test_event_valid_per_type(type_: str, subject: str | None, duration: int) -> None
+def test_event_invalid(over: dict[str, Any]) -> None
+def test_event_ts_zero_is_allowed() -> None
+def test_event_missing_field(field: str) -> None
+def test_batch_valid_bounds() -> None
+def test_batch_size_out_of_range(count: int) -> None
+def test_batch_invalid_other() -> None
+def test_batch_round_trip() -> None
+def test_policy_valid() -> None
+def test_policy_body_without_signature_and_rejects_signature() -> None
+def test_policy_uppercase_uuid_normalized() -> None
+def test_timezone_valid(tz: str) -> None
+def test_timezone_invalid(tz: Any) -> None
+def test_policy_expiry_must_follow_issue(issued: int, expires: int) -> None
+def test_policy_expiry_minimal_valid() -> None
+def test_policy_scalar_invalid(path: str, value: Any) -> None
+def test_schedule_valid_all_zero_and_all_one() -> None
+def test_schedule_invalid(schedule: list[Any]) -> None
+def test_quota_valid(value: int) -> None
+def test_time_rules_invalid(path: str, value: Any) -> None
+def test_group_budget_absent_category_is_ok() -> None
+def test_warn_before_min_valid(warn: list[int]) -> None
+def test_warn_before_min_invalid(warn: list[int]) -> None
+def test_app_rule_sha256_valid() -> None
+def test_app_rule_sha256_invalid(sha: Any) -> None
+def test_app_rules_invalid(path: str, value: Any) -> None
+def test_app_mode_allowlist_valid() -> None
+def test_domain_valid(domain: str) -> None
+def test_domain_invalid_everywhere(domain: Any) -> None
+def test_web_rules_invalid(path: str, value: Any) -> None
+def test_category_actions_missing_any_category(category: str) -> None
+def test_category_actions_extra_or_bad_values() -> None
+def test_policy_signature_valid_without_padding() -> None
+def test_policy_signature_invalid(sig: Any) -> None
+def test_policy_missing_fields(path: str) -> None
+def test_policy_extra_fields_forbidden() -> None
+def test_command_valid(type_: str, params: dict[str, int]) -> None
+def test_command_params_invalid(type_: str, params: Any) -> None
+def test_command_invalid_other(over: dict[str, Any]) -> None
+def test_command_uppercase_uuids_normalized() -> None
+def test_command_body_and_signature() -> None
+def test_command_missing_field(field: str) -> None
+def make_heartbeat_request(**over: Any) -> dict[str, Any]
+def test_heartbeat_request_valid() -> None
+def test_heartbeat_request_invalid(over: dict[str, Any]) -> None
+def test_heartbeat_request_missing_field(field: str) -> None
+def test_heartbeat_response_valid_and_round_trip() -> None
+def test_heartbeat_response_invalid(data: dict[str, Any]) -> None
+def test_policy_round_trip_equality() -> None
+def test_policy_round_trip_keeps_nulls_and_string_enums() -> None
+def test_command_round_trip_equality(type_: str, params: dict[str, int]) -> None
+def test_event_round_trip_keeps_null_subject() -> None
+def test_round_trip_normalizes_uppercase_uuid() -> None
+## common/tests/test_signing.py
+def _b64u(raw: bytes) -> str
+def _signed(name: str) -> dict[str, Any]
+def test_golden_keys_derive_from_seed() -> None
+def test_canonical_bytes_matches_golden(name: str) -> None
+def test_sign_matches_golden(name: str) -> None
+def test_verify_golden_true(name: str) -> None
+def test_golden_signature_independently_valid(name: str) -> None
+def test_signature_format_is_unpadded_base64url() -> None
+def test_vietnamese_is_not_ascii_escaped() -> None
+def test_event_batch_hash_matches_golden() -> None
+def test_event_batch_hash_preserves_order_and_detects_change() -> None
+def test_batch_hash_keeps_nested_signature_keys() -> None
+def test_sample_bodies_validate_through_models() -> None
+def test_tampered_field_fails_verify(index: int) -> None
+def test_tampered_extra_and_missing_fields_fail_verify() -> None
+def test_wrong_public_key_fails_verify() -> None
+def test_float_present_raises_value_error(index: int) -> None
+def test_every_float_variant_rejected_anywhere(value: float) -> None
+def test_garbage_signature_returns_false(index: int) -> None
+def test_canonical_bytes_strips_only_top_level_signature() -> None
+def test_canonical_bytes_sorted_compact_and_order_independent() -> None
+def test_canonical_bytes_ints_bools_and_tuples() -> None
+def test_canonical_bytes_list_order_preserved() -> None
+def test_canonical_bytes_rejects_non_json_types(obj: Any) -> None
+def test_canonical_bytes_does_not_mutate_input() -> None
+def test_generate_keypair_format_and_uniqueness() -> None
+def test_sign_verify_round_trip_with_fresh_keys() -> None
+def test_sign_returns_new_dict_and_does_not_mutate_body() -> None
+def test_sign_ignores_and_overwrites_existing_signature() -> None
+def test_sign_rejects_bad_private_key(bad_key: Any) -> None
+def test_sign_rejects_non_mapping_body() -> None
+def test_verify_never_raises_on_garbage_signed(signed: Any) -> None
+def test_verify_never_raises_on_garbage_public_key(bad_key: Any) -> None
+def test_verify_rejects_padded_and_wrong_length_signatures() -> None
+def test_verify_rejects_non_canonical_trailing_bits() -> None
+def test_verify_ignores_key_order_but_not_values() -> None
+def test_batch_content_hash_rejects_bad_input() -> None
+## server/app/__init__.py
+## server/app/clock.py
+def now_ms() -> int
+## server/app/config.py
+class Settings
+def _b64u_encode(data: bytes) -> str
+def _b64u_decode(text: str) -> bytes
+def _parse_bool(value: str) -> bool
+def _load_dev_file() -> dict[str, str]
+def _write_dev_file(data: dict[str, str]) -> None
+def load_settings() -> Settings
+def get_settings() -> Settings
+## server/app/db.py
+def _set_sqlite_pragmas(dbapi_connection: Any, connection_record: Any) -> None
+def make_engine(url: str=DEFAULT_DATABASE_URL) -> Engine
+def get_session() -> Iterator[Session]
+def create_all(engine: Engine) -> None
+## server/app/deps.py
+class ApiError
+def __init__(self, status: int, code: str, message: str) -> None
+def _error_response(status: int, code: str, message: str) -> JSONResponse
+async def api_error_handler(request: Request, exc: Exception) -> JSONResponse
+async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse
+async def http_error_handler(request: Request, exc: Exception) -> JSONResponse
+def get_db(request: Request) -> Iterator[Session]
+def get_settings_dep(request: Request) -> Settings
+def client_ip(request: Request) -> str
+def get_current_session(request: Request, db: DbSession) -> WebSession
+def get_current_parent(session: Annotated[WebSession, Depends(get_current_session)], db: DbSession) -> Parent
+def require_csrf(request: Request, settings: SettingsDep) -> None
+def get_current_device(request: Request, db: DbSession, settings: SettingsDep) -> Device
+## server/app/main.py
+def _mount_routers(app: FastAPI) -> None
+def create_app(settings: Settings | None=None, engine: Engine | None=None) -> FastAPI
+## server/app/models/__init__.py
+## server/app/models/tables.py
+class Base
+def _in_list(values: 'list[str] | tuple[str, ...]') -> str
+def _enum_check(column: str, enum_cls: type[StrEnum], name: str) -> CheckConstraint
+def _uuid_pk() -> Mapped[str]
+class Parent
+class Child
+class Device
+class PairingCode
+class RefreshToken
+class WebSession
+class PolicyRow
+class EventRow
+class IngestedBatch
+class CommandRow
+class ChildRequest
+class AuditLog
+## server/app/routers/__init__.py
+## server/app/routers/auth.py
+class RegisterRequest
+class LoginRequest
+def _normalize_email(raw: str) -> str
+def _invalid_credentials() -> ApiError
+def register(body: RegisterRequest, request: Request, db: DbSession, settings: SettingsDep) -> dict[str, Any]
+def login(body: LoginRequest, request: Request, response: Response, db: DbSession, settings: SettingsDep) -> dict[str, Any]
+def logout(request: Request, db: DbSession, settings: SettingsDep, session: Annotated[WebSession, Depends(get_current_session)], _csrf: Annotated[None, Depends(require_csrf)]) -> Response
+def me(request: Request, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)]) -> dict[str, Any]
+## server/app/routers/children.py
+class CreateChildRequest
+def create_child(body: CreateChildRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
+def list_children(db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]
+def create_pairing_code(child_id: str, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
+def revoke_device(device_id: str, request: Request, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> Response
+## server/app/routers/enroll.py
+class EnrollRequest
+class RefreshRequest
+def _invalid_pairing_code() -> ApiError
+def _invalid_token() -> ApiError
+def enroll(body: EnrollRequest, request: Request, db: DbSession, settings: SettingsDep) -> dict[str, Any]
+def refresh_token(body: RefreshRequest, db: DbSession, settings: SettingsDep) -> dict[str, Any]
+## server/app/security.py
+def _b64u_encode(data: bytes) -> str
+def _b64u_decode(text: str) -> bytes
+def _mac(secret: bytes, message: str) -> str
+def _safe_equal(a: str, b: str) -> bool
+def hash_password(pw: str) -> str
+def verify_password(stored: str, pw: str) -> bool
+def validate_password_strength(pw: str, min_len: int=10) -> None
+def sha256_hex(s: str) -> str
+def new_opaque_token() -> str
+def make_access_token(device_id: str, exp_ms: int, secret: bytes) -> str
+def parse_access_token(token: str, secret: bytes, now_ms: int) -> str | None
+def make_csrf_token(session_token: str, secret: bytes) -> str
+def check_csrf(session_token: str, csrf: str, secret: bytes) -> bool
+def new_pairing_code() -> str
+def normalize_pairing_code(s: str) -> str
+class RateLimiter
+def __init__(self, max_calls: int, window_sec: int) -> None
+def allow(self, key: str) -> bool
+## server/app/services/__init__.py
+## server/app/services/audit.py
+def _dump(value: Any) -> str | None
+def write_audit(session: Session, *, actor_type: str, actor_id: str, action: str, target_type: str, target_id: str, ip: str | None=None, old: Any=None, new: Any=None) -> None
+## server/app/services/ownership.py
+def _not_found() -> ApiError
+def get_owned_child(session: Session, parent_id: str, child_id: str) -> Child
+def get_owned_device(session: Session, parent_id: str, device_id: str) -> Device
+## server/app/services/policy_service.py
+def build_default_body(child_id: str, age_group: str, policy_id: int, version: int, now_ms: int, domain_rows: Sequence[Mapping[str, Any]]=()) -> dict[str, Any]
+def get_latest_policy(session: Session, child_id: str) -> PolicyRow | None
+def policy_dict(row: PolicyRow) -> dict[str, Any]
+def _plain(value: Any) -> Any
+def _normalize_parts(parts: Mapping[str, Any]) -> dict[str, Any]
+def _parts_of(body: Mapping[str, Any]) -> dict[str, Any]
+def create_policy_version(session: Session, *, child_id: str, created_by: str, private_key_b64u: str, now_ms: int, parts: Mapping[str, Any] | None=None, ip: str | None=None) -> PolicyRow

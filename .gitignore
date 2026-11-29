@@ -1,0 +1,4 @@
+ogk.db
+server/dev_keys.json
+__pycache__/
+.pytest_cache/
