@@ -182,6 +182,12 @@ def get_current_session(request: Request, db: DbSession) -> WebSession
 def get_current_parent(session: Annotated[WebSession, Depends(get_current_session)], db: DbSession) -> Parent
 def require_csrf(request: Request, settings: SettingsDep) -> None
 def get_current_device(request: Request, db: DbSession, settings: SettingsDep) -> Device
+## server/app/jobs/__init__.py
+## server/app/jobs/retention.py
+def _rows(session: Session, stmt: Delete | Update) -> int
+def _chunks(values: Sequence[str]) -> Iterator[list[str]]
+def run_retention(session: Session, now_ms: int) -> dict[str, int]
+def main() -> int
 ## server/app/main.py
 def _mount_routers(app: FastAPI) -> None
 def create_app(settings: Settings | None=None, engine: Engine | None=None) -> FastAPI
@@ -219,6 +225,10 @@ def create_child(body: CreateChildRequest, request: Request, db: DbSession, sett
 def list_children(db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]
 def create_pairing_code(child_id: str, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
 def revoke_device(device_id: str, request: Request, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> Response
+## server/app/routers/command.py
+class IssueCommandRequest
+async def post_command(device_id: str, body: IssueCommandRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
+def list_commands(device_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]
 ## server/app/routers/enroll.py
 class EnrollRequest
 class RefreshRequest
@@ -226,6 +236,36 @@ def _invalid_pairing_code() -> ApiError
 def _invalid_token() -> ApiError
 def enroll(body: EnrollRequest, request: Request, db: DbSession, settings: SettingsDep) -> dict[str, Any]
 def refresh_token(body: RefreshRequest, db: DbSession, settings: SettingsDep) -> dict[str, Any]
+## server/app/routers/events.py
+def post_events(batch: EventBatch, db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]
+## server/app/routers/heartbeat.py
+def post_heartbeat(body: HeartbeatRequest, db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]
+def get_policy(db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]
+## server/app/routers/policy.py
+class PutPolicyRequest
+def describe_error(exc: ValueError) -> str
+async def push_policy_changed(app: FastAPI, db: Session, child_id: str, version: int) -> None
+def get_policy(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> dict[str, Any]
+async def put_policy(child_id: str, body: PutPolicyRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
+def policy_history(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]
+## server/app/routers/purge.py
+class PurgeRequest
+def _delete(db: Session, stmt: Delete) -> int
+async def purge_child_data(child_id: str, body: PurgeRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, int]
+## server/app/routers/requests.py
+class CreateRequestBody
+class DecisionBody
+def _list(db: DbSession, child_id: str, status: RequestStatus | None) -> list[dict[str, Any]]
+def post_request(body: CreateRequestBody, db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]
+def list_device_requests(db: DbSession, device: Annotated[Device, Depends(get_current_device)], status: RequestStatus | None=None) -> list[dict[str, Any]]
+def list_child_requests(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], status: RequestStatus | None=None) -> list[dict[str, Any]]
+async def decide(request_id: str, body: DecisionBody, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
+## server/app/routers/ws.py
+def _bearer_token(header: str) -> str | None
+def _authenticate(websocket: WebSocket) -> str | None
+async def _send_outstanding(app: FastAPI, device_id: str, websocket: WebSocket) -> None
+def _handle_message(app: FastAPI, device_id: str, data: Any) -> None
+async def device_ws(websocket: WebSocket) -> None
 ## server/app/security.py
 def _b64u_encode(data: bytes) -> str
 def _b64u_decode(text: str) -> bytes
@@ -249,6 +289,17 @@ def allow(self, key: str) -> bool
 ## server/app/services/audit.py
 def _dump(value: Any) -> str | None
 def write_audit(session: Session, *, actor_type: str, actor_id: str, action: str, target_type: str, target_id: str, ip: str | None=None, old: Any=None, new: Any=None) -> None
+## server/app/services/command_service.py
+def issue_command(session: Session, *, device: Device, issued_by: str, type: CommandType, params: Mapping[str, Any], now_ms: int, private_key_b64u: str, ip: str | None=None) -> CommandRow
+def outstanding_commands(session: Session, device_id: str, now_ms: int) -> list[CommandRow]
+def mark_delivered(session: Session, rows: Sequence[CommandRow], now_ms: int) -> None
+def apply_results(session: Session, device_id: str, results: Sequence[CommandResult], now_ms: int) -> None
+def command_dict(row: CommandRow) -> dict[str, Any]
+## server/app/services/event_service.py
+def _batch_conflict() -> ApiError
+def _resolve_existing(existing: IngestedBatch, device: Device, content_hash: str) -> tuple[int, bool]
+def _check_events(session: Session, device: Device, events: Sequence[Event]) -> None
+def ingest_batch(session: Session, device: Device, batch: EventBatch, now_ms: int) -> tuple[int, bool]
 ## server/app/services/ownership.py
 def _not_found() -> ApiError
 def get_owned_child(session: Session, parent_id: str, child_id: str) -> Child
@@ -261,3 +312,17 @@ def _plain(value: Any) -> Any
 def _normalize_parts(parts: Mapping[str, Any]) -> dict[str, Any]
 def _parts_of(body: Mapping[str, Any]) -> dict[str, Any]
 def create_policy_version(session: Session, *, child_id: str, created_by: str, private_key_b64u: str, now_ms: int, parts: Mapping[str, Any] | None=None, ip: str | None=None) -> PolicyRow
+## server/app/services/request_service.py
+def request_dict(row: ChildRequest) -> dict[str, Any]
+def _validate_subject(kind: RequestKind, subject: str | None) -> None
+def create_request(session: Session, device: Device, kind: RequestKind, subject: str | None, now_ms: int) -> ChildRequest
+def _approve_more_time(session: Session, *, parent: Parent, request_row: ChildRequest, minutes: int | None, private_key_b64u: str, now_ms: int, ip: str | None) -> CommandRow
+def _approve_unblock_site(session: Session, *, parent: Parent, request_row: ChildRequest, private_key_b64u: str, now_ms: int, ip: str | None) -> PolicyRow
+def decide_request(session: Session, *, parent: Parent, request_row: ChildRequest, decision: RequestStatus, note: str | None, minutes: int | None, private_key_b64u: str, now_ms: int, ip: str | None) -> dict[str, Any]
+## server/app/services/ws_manager.py
+class ConnectionManager
+def __init__(self) -> None
+async def connect(self, device_id: str, ws: WebSocket) -> None
+def disconnect(self, device_id: str, ws: WebSocket) -> None
+async def send_to_device(self, device_id: str, message: dict[str, Any]) -> bool
+def get_manager(app: FastAPI) -> ConnectionManager
