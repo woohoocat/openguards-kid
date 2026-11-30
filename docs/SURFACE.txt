@@ -635,7 +635,7 @@ class Tokens
     refresh_token: str
     refresh_expires_at: int
 ## agent/core/matching.py
-HARD_EXEMPT_HOSTS: tuple[str, ...] = ()
+HARD_EXEMPT_HOSTS: tuple[str, ...] = ('tongdai111.vn', 'moet.gov.vn')
 def normalize_host(host: str) -> str
 def host_matches(host: str, rule_domain: str, subdomains: bool=True) -> bool
 def is_exempt(host: str, always_allow: Sequence[str]) -> bool

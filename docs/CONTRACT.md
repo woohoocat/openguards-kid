@@ -1,4 +1,4 @@
-# OpenGuard Kids — CONTRACT v1.6 (single source of truth)
+# OpenGuard Kids — CONTRACT v1.7 (single source of truth)
 
 Changes only via the commander: bump version, list affected files.
 
@@ -25,7 +25,7 @@ Changes only via the commander: bump version, list affected files.
   - CommandStatus: pending, delivered, applied, rejected, expired
   - RequestKind: more_time, unblock_site
   - RequestStatus: pending, approved, denied
-  - Role (parent accounts): parent, admin   (child-view is a device-token scope, not an account)
+  - Role (parent accounts): parent, admin   (child-view is not an account: it is a read-only session opened from a device ticket, see 7S3)
   - LockReason: manual, schedule, quota, clock_rollback
 
 ## 2. Event — EXACTLY these 7 fields, extras forbidden
@@ -84,7 +84,7 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
 - daily_quota_min values 0..1440. group_budget_min: absent category = unlimited. sha256: null or 64 lowercase hex. source ∈ {parent, default}.
 - apps.mode ∈ {blocklist, allowlist}. App match: sha256 first, then name.
 - web.category_actions must contain all 6 categories. `domains` is the full compiled table (server merges categories.csv into it). Unmatched domain → category_actions["uncategorized"].
-- `always_allow` only ADDS to the hard-coded exempt list inside the agent (school portal, 111, emergency) — it can never remove from it.
+- `always_allow` only ADDS to the hard-coded exempt list inside the agent (school portal, 111, emergency) — it can never remove from it. The exact hard-coded hosts are fixed in 7S5.
 - After `expires_at` the agent keeps enforcing the last valid policy and tells the child it is not connected to the parent.
 - Agent rejects: bad signature, version lower than the one held.
 
@@ -124,7 +124,7 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
 - Ownership: children.parent_id is authoritative; every parent-side check joins through it. devices.parent_id is a denormalised copy set at enrollment. Non-owned or missing resources → 404 `not_found` (never 403).
 - Emails are stripped + lowercased by the service layer. ORM classes: PolicyRow, EventRow, CommandRow, others as in tables.py.
 - age_group: only "6_11" is allowed in v1.
-- Default policy (6_11): quota weekday 90 / weekend 120 min; schedule every day allowed 07:00–21:00 (slots 14..41 → "0"*14+"1"*28+"0"*6); group_budget_min {"games":45}; warn [10,5,1]; grace 60; idle 300; apps blocklist with no rules; category_actions: education allow, entertainment allow, social block, games block, inappropriate block, uncategorized allow; safesearch true; doh_block [dns.google, cloudflare-dns.com, mozilla.cloudflare-dns.com, dns.quad9.net, doh.opendns.com]; web.domains [] until the category table exists (Step 4); always_allow []; expires_at = issued_at + 30 days (automatic re-issue is deferred).
+- Default policy (6_11): quota weekday 90 / weekend 120 min; schedule every day allowed 07:00–21:00 (slots 14..41 → "0"*14+"1"*28+"0"*6); group_budget_min {"games":45}; warn [10,5,1]; grace 60; idle 300; apps blocklist with no rules; category_actions: education allow, entertainment allow, social block, games block, inappropriate block, uncategorized allow; safesearch true; doh_block [dns.google, cloudflare-dns.com, mozilla.cloudflare-dns.com, dns.quad9.net, doh.opendns.com]; web.domains [] until the category table exists (Step 4; superseded by 7S1, the table now exists); always_allow []; expires_at = issued_at + 30 days (automatic re-issue: see 7S2).
 - policy_id is DB-assigned and is part of the signed body: insert the row, flush to get policy_id, build + sign the body, then store body_json.
 - Command TTL (expires_at - issued_at): 10 minutes, except purge_data = 7 days (never re-issued).
 - domain_query: the agent emits at most one per subject per 60 s; blocked domains emit blocked_domain instead; exempt domains emit no event.
@@ -143,7 +143,7 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
   "Outstanding" = status in {pending, delivered} and expires_at > now. Heartbeat and WS connect both deliver every outstanding command (pending→delivered + delivered_at; delivered ones are re-sent until acked). Outstanding commands past expires_at become `expired` lazily.
   Results (heartbeat.command_results or WS ack) only update commands of THAT device in pending/delivered state; unknown or terminal ids are ignored. `applied` sets applied_at.
   WS: one live connection per device (a new one replaces the old; old closed with code 1000). On connect the server first sends outstanding commands. Pushes (`command`, `policy_changed`) are best-effort; heartbeat is the reliable path. POST /devices/{id}/commands always answers status "pending".
-- Heartbeat: quota_used_sec, locked, agent_version are accepted but not persisted in v1. It updates devices.last_seen_at and last_policy_version_seen.
+- Heartbeat: quota_used_sec, locked, agent_version are accepted but not persisted in v1 (persisted from step D1, see 7S4). It updates devices.last_seen_at and last_policy_version_seen.
 - Events, check order: (1) hash = batch_content_hash([to_wire(e) for e in batch.events]); (2) batch_id already stored: other device or different hash → 409 `batch_conflict`, same → 200 {accepted:n, duplicate:true}; (3) every event.device_id == token device (422 `device_id_mismatch`), event.child_id == device's child (422 `child_id_mismatch`), policy_id exists AND belongs to that child (422 `unknown_policy_id`); (4) insert all events + the ingested_batches row in ONE transaction. Any failure stores nothing.
 - Child requests: more_time requires subject null; unblock_site requires subject (an exe name if it ends with ".exe", else a domain; same syntax rules as §1, else 422). Decision only on pending requests (else 409 `already_decided`). approved more_time → add_time command (minutes default 15, 1..120) to the requesting device. approved unblock_site → new policy version: domain → replace-or-add DomainRule {domain, category "uncategorized", action "allow", subdomains true, source "parent"}; exe in blocklist mode → remove rules with that name; in allowlist mode → add AppRule {rule_id new uuid4, name, sha256 null, category "uncategorized", action "allow", source "parent"}. denied → status only. Both set decided_at, decided_by, response_note and write audit "request_decided". Device GET /requests lists the requests of the device's child.
 - PUT policy body: any non-empty subset of {time, apps, web, always_allow}; invalid → 422 `invalid_policy`. After a new policy version the server sends {"type":"policy_changed","version":n} to every non-revoked device of the child (best-effort).
@@ -169,7 +169,7 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
 ## 7f. Amendments (v1.6)
 
 - POST /token/refresh: a revoked refresh token or a revoked device answers 401 `device_revoked`; an unknown or expired token still answers 401 `invalid_token`. A revoked token or device wins over expiry.
-- Automatic policy re-issue: when the latest policy of a child has less than 7 days left, the server issues a new version with unchanged content, audit action `policy_reissued` (actor_type system), and sends policy_changed. Triggered from the heartbeat handler.
+- Automatic policy re-issue: when the latest policy of a child has less than 7 days left, the server issues a new version with unchanged content, audit action `policy_reissued` (actor_type system), and does NOT send policy_changed (see 7S2). Triggered from the heartbeat handler.
 - web.domains is always recompiled by the server: default category table plus the parent's own rules (source parent overrides the default for the same domain) on every new policy version.
 
 ## 8. HTTP/WebSocket API v1 (base /api/v1, JSON only, errors per §1)
@@ -202,6 +202,50 @@ Tokens: session = opaque 32-byte base64url, DB stores sha256 hex. csrf_token = b
 | POST /events                            | D                        | EventBatch → 200 {accepted,duplicate} (§2 rules)                                                                                                                                                 |
 | POST /requests                          | D                        | {kind,subject?} → 201 {request_id}                                                                                                                                                                |
 | GET /requests                           | D                        | ?status= → the child's own requests incl. status, response_note                                                                                                                                   |
+| POST /child-view/ticket                 | D                        | → 201 {url,expires_at}; one-time ticket, 60 s (see 7S3)                                                                                                                                           |
 | WS /ws | D (Authorization header) | server pushes command or policy_changed messages; agent sends ack messages (exact shapes in §7d) |
 
-Reports and changelog endpoints are defined later (dashboard step).
+Reports and changelog endpoints are defined later (dashboard step). The child-view ticket endpoint is defined in 7S3.
+
+
+## 7S1. Amendments (v1.7, server track): category table and domain compile
+
+- Table file: `common/data/categories.csv`, UTF-8, LF, header `domain,category,subdomains`. `domain` follows §1 (lowercase registrable domain), `category` is a Category value, `subdomains` is the literal `true` or `false`. At least 200 rows, no duplicate domain, all 6 categories used. The table is public data and contains no personal data.
+- Group `inappropriate` contains ONLY simulated names `sim-inappropriate-01.test` to `sim-inappropriate-20.test` (reserved `.test` TLD). No real adult, gambling or violent domain may ever appear in the repository, not even as test data.
+- Group `education` includes `tongdai111.vn` and `moet.gov.vn` (see 7S5).
+- Compile (`server/app/services/categories.py`, function `compile_domains(category_actions, parent_rows)`): one row per table entry with `source: "default"` and `action = category_actions[category]`; rows with `source: "parent"` are kept verbatim and replace the default row of the same domain string. Output order: parent rows in their given order, then default rows sorted by domain. `category_actions` must contain all 6 categories (else ValueError).
+- The compile runs on EVERY new policy version: version 1 at child creation, parent edits, request approvals and automatic re-issue (7S2). Any `web.domains` row with `source: "default"` that arrives from a parent request is discarded silently; duplicate parent domains are rejected with 422 `invalid_policy`.
+- Audit: `policy_created` and `policy_updated` store in `old_value_json` and `new_value_json` only the top-level parts that changed (time, apps, web, always_allow). Inside `web`, `domains` is replaced by `parent_domains` (rows with source parent only). Default rows are never written to `audit_log`.
+- Test data: `testdata/test_domains.csv`, header `domain,group,expected_action`, exactly 60 rows: education 20 (allow), entertainment 10 (allow), social 8 (block), games 7 (block), doh 5 (block), simulated 10 (block). The 5 doh rows are the `doh_block` hosts of §7b and are not in the table. Acceptance: 0 false positives on the 20 education rows, every expected-block row is blocked. The spec docx F2 mentions a set of 50 while its appendix lists 60: the 60 rows are the superset.
+- Size: a policy body now carries more than 200 `web.domains` rows (about 20 to 30 KB). Wire shape is unchanged.
+
+## 7S2. Amendments (v1.7, server track): automatic policy re-issue
+
+- Trigger: inside the heartbeat handler, before the response is built, when the latest policy of the device's child has `expires_at - now < 7 days` (this includes an already expired policy). Threshold constant `REISSUE_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000`.
+- Effect: a new version with unchanged parts (time, apps, web, always_allow; `web.domains` is recompiled per 7S1), new `policy_id`, `version + 1`, `issued_at = now`, `expires_at = now + 30 days`, signed as usual. `created_by = "system"`.
+- Audit: action `policy_reissued`, actor_type `system`, actor_id `system`, same target as `policy_updated`. The child changelog (D2) lists only `policy_created` and `policy_updated`, never `policy_reissued`.
+- No WebSocket push and no `policy_changed` message for a re-issue (this replaces the second bullet of 7f). The heartbeat that triggers it already returns the new `latest_policy_version`; other devices of the child see it at their next heartbeat and call GET /policy.
+- Concurrency: the condition is re-checked inside the same transaction; a unique-version `IntegrityError` caused by a concurrent heartbeat is caught, the savepoint is rolled back and the heartbeat continues without error.
+- `GET /children/{child_id}/policy/history` lists re-issued versions with `created_by: "system"`.
+
+## 7S3. Amendments (v1.7, server track): child-view ticket and session
+
+- `POST /child-view/ticket` [D]: no body. 201 `{"url": "<https url>", "expires_at": int}` (ms, now + 60 000). The url is built from the server setting `public_base_url` and contains the one-time ticket.
+- The ticket is stateless (HMAC, contains child_id, device_id, exp, nonce) and single use: used nonces are kept in memory until expiry. No database table is added.
+- Opening the url consumes the ticket, sets the cookie `ogk_child_view` (HttpOnly, Secure, SameSite=Lax, 30 minutes, signed with `token_secret`, same stateless style as the access token) and redirects to the child page. Each request with the cookie re-checks `devices.revoked_at` (revoked: the session is refused).
+- Scope of the session: read-only data of that one child (own events summary, own requests, changelog of the policy shown to the child). It never reaches parent endpoints and is not a Role.
+- The child's changelog shows the `audit_log` entries `policy_created` and `policy_updated` of that child's policy: time, who (actor type and display label), old and new values AND the IP address (until it is set to null after 90 days). This follows spec docx F4, which lists the IP in the log and lets the child view it.
+- The child page offers the same reports as the parent dashboard (daily and weekly usage, top 10 apps, top 10 domains, blocked counts, requests), scoped to the child. Exact endpoint shapes are added with step D1/D2.
+
+## 7S4. Amendments (v1.7, server track): heartbeat persistence
+
+- From step D1 the server persists on the device row the values of the last heartbeat: `devices.quota_used_sec` (int or null), `devices.locked` (bool or null), `devices.agent_version` (str or null). All nullable; development databases are recreated.
+- The agent always sends real values: `quota_used_sec` = seconds counted today (reset at local midnight of the policy `timezone`), `locked` = LOCKED state, `agent_version` = version string. The agent raises ValueError instead of sending None.
+- "Today" in every report and on the dashboard means the local day in the policy `timezone`, the same day boundary the agent uses for its quota.
+
+## 7S5. Amendments (v1.7, coordination with the agent track)
+
+- Hard-coded exempt hosts in the agent (cannot be removed by any policy): `tongdai111.vn` (national child protection hotline 111 website) and `moet.gov.vn` (Ministry of Education and Training). Emergency phone numbers are not domains: the agent never touches telephone calls. A school portal is entered by the parent in `always_allow` (dashboard field "school portal"), so it can be edited by the parent; reports must say so.
+- Transport: the server runs with TLS 1.2+ (self-signed CA allowed in the lab). The agent pins the SHA-256 of the SubjectPublicKeyInfo of the leaf certificate (64 lowercase hex), a list of pins is allowed, and trusts the given CA file. The agent reads `server_url`, `ca_file`, `pins` from its local `config.json` written by the installer and NEVER takes them from the server. Before opening a ticket url (7S3) the tray checks that its host equals the host of `server_url`.
+- Offline: after `expires_at` (30 days without a new policy) the agent keeps every restriction, shows a stronger "not connected" notice, and never switches to allow-all. 30 days is a notification threshold, not a change of enforcement.
+- The agent keeps the child's own acknowledgement (children from age 7) locally only (`kv["child_ack"]`); the server records only the parent's consent (`consent_pairing_code_created`, `device_enrolled`).

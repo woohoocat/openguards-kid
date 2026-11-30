@@ -29,7 +29,7 @@ __all__ = [
 # Hosts that are always allowed (school portal, 111, emergency). Filled in later
 # by the commander; policy.always_allow can only ADD to this list. Read at call
 # time so tests can substitute it.
-HARD_EXEMPT_HOSTS: tuple[str, ...] = ()
+HARD_EXEMPT_HOSTS: tuple[str, ...] = ("tongdai111.vn", "moet.gov.vn")
 
 
 def normalize_host(host: str) -> str:
