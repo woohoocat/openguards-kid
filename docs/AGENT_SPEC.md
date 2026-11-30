@@ -166,3 +166,9 @@ A1a clock, clock_guard (done) | A1b timecalc, matching (done) | A1c domains.py +
 - Certificate pinning is NOT in the ApiClient constructor; it is a round-2 custom httpx transport (TLS is configured there). Section 8 "SyncClient(pinned_cert_sha256)" is superseded.
 - ApiClient returns heartbeat commands RAW (unvalidated dicts): a forged command must reach CommandHandler, which ignores it silently, and must not make the whole heartbeat fail.
 - A2 split: A2a store, A2b api + server_clock, A2c sync worker (SyncWorker), A2d ws_client.
+
+## 18. Amendments (v1.5)
+
+- Store: tokens are ONE kv row "tokens" (base64 of the protected JSON). Identity present but tokens unreadable = "needs pairing again": the worker keeps enforcing the last policy, never wipes anything.
+- ApiClient.get_policy returns the RAW dict; the sync worker verifies it against the stored public key and rejects a lower version.
+- PRIVACY: purge and unpair use secure_delete plus a WAL checkpoint (A2a-fix).
