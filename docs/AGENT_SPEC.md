@@ -159,3 +159,10 @@ A1a clock, clock_guard (done) | A1b timecalc, matching (done) | A1c domains.py +
 - Every event is validated with Event.model_validate BEFORE it enters the queue; an invalid event is dropped and logged. A frozen batch rejected with 409 or 422 is dropped and logged (as FakeAgent).
 - Boot check: sha256 of the current MachineGuid must equal the stored fingerprint, else the agent behaves as not enrolled.
 - The server re-issues the policy automatically (CONTRACT 7f); the agent needs no change.
+
+## 17. Amendments (v1.4)
+
+- Runner rules: cap mono_delta_ms at 5000 per tick before Evaluator.tick. Applying a command = ONE store.transaction() that writes engine_state (Evaluator.to_dict), record_handled, queue_result and the event rows. Purge executor order: evaluator.purge_local(), save engine_state, store.purge_local_data(keep_result_for=command_id), then fetch the policy.
+- Certificate pinning is NOT in the ApiClient constructor; it is a round-2 custom httpx transport (TLS is configured there). Section 8 "SyncClient(pinned_cert_sha256)" is superseded.
+- ApiClient returns heartbeat commands RAW (unvalidated dicts): a forged command must reach CommandHandler, which ignores it silently, and must not make the whole heartbeat fail.
+- A2 split: A2a store, A2b api + server_clock, A2c sync worker (SyncWorker), A2d ws_client.
