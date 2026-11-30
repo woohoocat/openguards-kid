@@ -8,6 +8,10 @@ Design notes:
   If an inner block raises and the outer block swallows the exception, the
   inner writes are committed with the outer transaction (no savepoints).
 * The store never reads a clock; every time value is passed in by the caller.
+* PRIVACY (AGENT_SPEC section 18): every connection runs ``PRAGMA secure_delete=ON``
+  so deleted bytes are overwritten, and ``purge_local_data`` / ``clear_all`` end
+  with ``PRAGMA wal_checkpoint(TRUNCATE)`` once the outermost transaction has
+  committed, so no stale copy stays behind in the main file or the WAL.
 * No value is ever logged. No Windows imports.
 """
 
@@ -102,9 +106,11 @@ class Store:
         self._protector: Protector = protector if protector is not None else NullProtector()
         self._lock = threading.RLock()
         self._depth = 0
+        self._checkpoint_pending = False
         self.reset_happened = False
         conn = sqlite3.connect(os.fspath(path), check_same_thread=False, isolation_level=None)
         try:
+            conn.execute("PRAGMA secure_delete=ON")  # per connection; must precede any write
             self._init_db(conn)
         except BaseException:
             conn.close()  # release the file handle so open_or_reset can rename it
@@ -177,9 +183,27 @@ class Store:
             except sqlite3.Error:
                 pass
 
+    def _run_deferred_checkpoint(self) -> None:
+        """Truncate the WAL if a purge asked for it; call only outside a transaction.
+
+        Best effort: the deletion is already committed, so a failing checkpoint
+        (for example a locked database) must not turn into an error here.
+        """
+        if not self._checkpoint_pending:
+            return
+        self._checkpoint_pending = False
+        try:
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        except sqlite3.Error:
+            pass
+
     @contextmanager
     def transaction(self) -> Iterator[None]:
-        """BEGIN IMMEDIATE; commit on success, roll back on exception; reentrant."""
+        """BEGIN IMMEDIATE; commit on success, roll back on exception; reentrant.
+
+        A WAL checkpoint requested inside (by a purge) runs after the OUTERMOST
+        block has committed; a rollback cancels the request.
+        """
         with self._lock:
             if self._depth > 0:
                 self._depth += 1
@@ -194,15 +218,18 @@ class Store:
                 yield
             except BaseException:
                 self._rollback()
+                self._checkpoint_pending = False
                 raise
             else:
                 try:
                     self._conn.execute("COMMIT")
                 except BaseException:
                     self._rollback()
+                    self._checkpoint_pending = False
                     raise
             finally:
                 self._depth = 0
+            self._run_deferred_checkpoint()
 
     # ------------------------------------------------------------------ #
     # Key-value
@@ -267,6 +294,7 @@ class Store:
         with self.transaction():
             for table in _TABLES:
                 self._conn.execute(f"DELETE FROM {table}")
+            self._checkpoint_pending = True  # physical erase after the outermost commit
 
     def save_tokens(self, tokens: Tokens) -> None:
         payload = {
@@ -601,6 +629,7 @@ class Store:
                 self._conn.execute(
                     "DELETE FROM pending_results WHERE command_id <> ?", (keep_result_for,)
                 )
+            self._checkpoint_pending = True  # physical erase after the outermost commit
 
     def mark_sync_ok(self, ts_ms: int) -> None:
         _require_int(ts_ms, "ts_ms")

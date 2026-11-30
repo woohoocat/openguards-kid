@@ -40,6 +40,7 @@ class XorProtector:
     def __init__(self, key: int = 0x5A) -> None:
         self.key = key
         self.fail_protect = False
+        self.fail_unprotect = False
 
     def protect(self, data: bytes) -> bytes:
         if self.fail_protect:
@@ -47,6 +48,8 @@ class XorProtector:
         return bytes(b ^ self.key for b in data)
 
     def unprotect(self, blob: bytes) -> bytes:
+        if self.fail_unprotect:
+            raise OSError("unprotect failed")
         return bytes(b ^ self.key for b in blob)
 
 
@@ -864,3 +867,283 @@ def test_two_threads_enqueue_without_loss(make_store, tmp_path):
 
     _, stamps = drain(s)
     assert sorted(stamps) == list(range(500)) + list(range(10_000, 10_500))
+
+
+# --------------------------------------------------------------------------- #
+# PRIVACY: physical deletion (secure_delete + WAL checkpoint)
+# --------------------------------------------------------------------------- #
+
+MARKER = b"zzzmarkerzzz.example"
+POLICY_MARKER = b"zzzpolicymarkerzzz.example"
+
+
+def _marker_policy() -> dict:
+    body = default_policy_body(1)
+    body["always_allow"] = [POLICY_MARKER.decode()]
+    return sign(body, PRIV)
+
+
+def _checkpoint(path) -> None:
+    """Move every committed WAL frame into the main file (what the test calls 'checkpoint').
+
+    A second connection is used so the Store's own code path is not involved; the Store's
+    connection stays open, so the WAL file is not removed.
+    """
+    conn = raw_conn(path)
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+    finally:
+        conn.close()
+
+
+def _disk_bytes(path) -> bytes:
+    """Raw bytes of the database file plus its -wal file, if present.
+
+    Call this while the Store is still open: closing the last connection checkpoints and
+    deletes the WAL, which would hide leftovers.
+    """
+    data = path.read_bytes()
+    wal = path.with_name(path.name + "-wal")
+    if wal.exists():
+        data += wal.read_bytes()
+    return data
+
+
+def _spy_statements(s: Store) -> list[str]:
+    """Record every SQL statement the Store's connection executes (upper-cased)."""
+    seen: list[str] = []
+    s._conn.set_trace_callback(lambda sql: seen.append(sql.strip().upper()))
+    return seen
+
+
+def _checkpoint_indexes(seen: list[str]) -> list[int]:
+    return [i for i, sql in enumerate(seen) if sql.startswith("PRAGMA WAL_CHECKPOINT")]
+
+
+def _enqueue_marker(s: Store) -> None:
+    assert s.enqueue_event(
+        ts=1, type="domain_query", subject=MARKER.decode(), duration_sec=0, policy_id=1
+    )
+
+
+def test_every_connection_has_secure_delete_on(make_store, tmp_path):
+    assert make_store("sd.db", enroll=False)._conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
+    assert make_store(enroll=False)._conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
+
+    reopened = Store.open_or_reset(tmp_path / "sd.db")
+    try:
+        assert reopened._conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
+    finally:
+        reopened.close()
+
+    (tmp_path / "bad.db").write_bytes(b"this is definitely not a sqlite database " * 300)
+    fresh = Store.open_or_reset(tmp_path / "bad.db", now_ms=1)  # reset path opens a new connection
+    try:
+        assert fresh.reset_happened is True
+        assert fresh._conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
+    finally:
+        fresh.close()
+
+
+@pytest.mark.parametrize("keep", [None, "purge-cmd"])
+def test_purge_local_data_physically_erases_events_and_policy(make_store, tmp_path, keep):
+    path = tmp_path / "erase.db"
+    s = make_store("erase.db")
+    s.save_policy(_marker_policy())
+    _enqueue_marker(s)
+    s.queue_result("purge-cmd", "applied")
+    s.next_batch(limit=1)  # a frozen row must be erased too
+    _checkpoint(path)
+    on_disk = path.read_bytes()  # control: the markers really are in the main file
+    assert MARKER in on_disk and POLICY_MARKER in on_disk
+
+    s.purge_local_data(keep_result_for=keep)
+
+    assert s.queue_size() == 0 and s.policy_version() == 0
+    leftovers = _disk_bytes(path)
+    assert MARKER not in leftovers
+    assert POLICY_MARKER not in leftovers
+    assert s.load_identity() == IDENTITY  # what purge keeps is still there
+
+
+def test_clear_all_physically_erases_everything(make_store, tmp_path):
+    path = tmp_path / "clear.db"
+    s = make_store("clear.db")
+    s.save_policy(_marker_policy())
+    _enqueue_marker(s)
+    _checkpoint(path)
+    on_disk = path.read_bytes()  # control
+    assert MARKER in on_disk and POLICY_MARKER in on_disk
+    assert b"parent.example.test" in on_disk  # the identity's server_url
+
+    s.clear_all()
+
+    assert s.load_identity() is None and s.queue_size() == 0 and s.policy_version() == 0
+    leftovers = _disk_bytes(path)
+    assert MARKER not in leftovers
+    assert POLICY_MARKER not in leftovers
+    assert b"parent.example.test" not in leftovers
+
+
+def test_save_enrollment_erases_the_previous_enrollment_on_disk(make_store, tmp_path):
+    path = tmp_path / "reenroll.db"
+    s = make_store("reenroll.db")
+    s.save_policy(_marker_policy())
+    _enqueue_marker(s)
+    _checkpoint(path)
+    assert MARKER in path.read_bytes()  # control
+
+    other = Identity(
+        "33333333-3333-4333-8333-333333333333", CHILD, "https://other.example.test", PUB, "c" * 64
+    )
+    s.save_enrollment(other, Tokens("A2", 10, "R2", 20))  # clear_all runs nested in a transaction
+
+    assert s.load_identity() == other
+    leftovers = _disk_bytes(path)
+    assert MARKER not in leftovers
+    assert POLICY_MARKER not in leftovers
+    assert b"parent.example.test" not in leftovers
+
+
+@pytest.mark.parametrize("op", ["purge", "clear"])
+def test_checkpoint_runs_right_after_the_commit(make_store, op):
+    s = make_store("cp.db")
+    push(s, 2)
+    seen = _spy_statements(s)
+    if op == "purge":
+        s.purge_local_data()
+    else:
+        s.clear_all()
+    indexes = _checkpoint_indexes(seen)
+    assert len(indexes) == 1
+    assert seen[indexes[0] - 1] == "COMMIT"  # outside any transaction
+    assert not s._conn.in_transaction
+
+
+def test_ordinary_writes_do_not_checkpoint(make_store):
+    s = make_store("plain.db")
+    seen = _spy_statements(s)
+    s.set("k", "v")
+    push(s, 2)
+    batch = s.next_batch()
+    assert batch is not None
+    s.ack_batch(batch[0])
+    s.clear_policy()
+    s.queue_result("c", "applied")
+    assert _checkpoint_indexes(seen) == []
+
+
+def test_checkpoint_is_deferred_until_the_outermost_transaction_exits(make_store):
+    s = make_store("defer.db")
+    push(s, 2)
+    seen = _spy_statements(s)
+    with s.transaction():
+        s.set("a", "1")
+        with s.transaction():
+            s.purge_local_data()
+        s.clear_all()
+        s.set("b", "2")
+        assert _checkpoint_indexes(seen) == []  # still inside the outer transaction
+        assert s._conn.in_transaction
+    indexes = _checkpoint_indexes(seen)
+    assert len(indexes) == 1  # several purges in one transaction need one checkpoint
+    assert seen[indexes[0] - 1] == "COMMIT"
+    assert seen.count("COMMIT") == 1
+    assert not s._conn.in_transaction
+
+
+def test_rolled_back_purge_does_not_checkpoint_and_loses_nothing(make_store):
+    s = make_store("rb.db")
+    push(s, 2)
+    seen = _spy_statements(s)
+    with pytest.raises(RuntimeError, match="boom"):
+        with s.transaction():
+            s.purge_local_data()
+            raise RuntimeError("boom")
+    assert s.queue_size() == 2
+    assert _checkpoint_indexes(seen) == []
+    s.set("k", "v")  # a later transaction must not inherit the cancelled request
+    assert _checkpoint_indexes(seen) == []
+
+
+def test_a_failing_checkpoint_does_not_break_the_purge(make_store):
+    s = make_store("failcp.db")
+    push(s, 2)
+
+    class FailingCheckpoint:
+        """Delegates to the real connection but fails the checkpoint statement."""
+
+        def __init__(self, conn: sqlite3.Connection) -> None:
+            self._conn = conn
+
+        def execute(self, sql: str, *args):
+            if "wal_checkpoint" in sql.lower():
+                raise sqlite3.OperationalError("database is locked")
+            return self._conn.execute(sql, *args)
+
+        def __getattr__(self, name: str):
+            return getattr(self._conn, name)
+
+    real = s._conn
+    s._conn = FailingCheckpoint(real)  # type: ignore[assignment]
+    try:
+        s.purge_local_data()  # must not raise: the deletion is already committed
+        assert s.queue_size() == 0
+    finally:
+        s._conn = real
+
+
+_TOKEN_JSON_OK = {
+    "access_token": "a",
+    "access_expires_at": 1,
+    "refresh_token": "r",
+    "refresh_expires_at": 2,
+}
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "not-base64!",
+        _b64(b"not json at all"),
+        _b64(b'["a", "list"]'),
+        _b64(json.dumps({"access_token": "a"}).encode()),
+        _b64(json.dumps({**_TOKEN_JSON_OK, "access_token": 5}).encode()),
+        _b64(json.dumps({**_TOKEN_JSON_OK, "refresh_expires_at": True}).encode()),
+        _b64(json.dumps({**_TOKEN_JSON_OK, "access_expires_at": 1.5}).encode()),
+    ],
+    ids=["not-base64", "not-json", "not-a-dict", "missing-fields", "bad-token-type",
+         "bool-timestamp", "float-timestamp"],
+)
+def test_unreadable_stored_tokens_do_not_hide_the_identity(make_store, stored):
+    s = make_store("badtok.db")
+    s.set("tokens", stored)
+    assert s.load_tokens() is None
+    assert s.load_identity() == IDENTITY
+    assert s.get("tokens") == stored  # nothing was wiped: "needs pairing again" is recoverable
+
+
+def test_tokens_the_protector_cannot_read_do_not_hide_the_identity(make_store, tmp_path):
+    protector = XorProtector()
+    s = make_store("prot.db", protector)
+    push(s, 2)
+    s.close()
+
+    wrong_key = Store(tmp_path / "prot.db", XorProtector(key=0x11))
+    try:
+        assert wrong_key.load_tokens() is None
+        assert wrong_key.load_identity() == IDENTITY
+    finally:
+        wrong_key.close()
+
+    again = make_store("prot.db", protector, enroll=False)
+    protector.fail_unprotect = True  # e.g. DPAPI cannot decrypt after a machine change
+    assert again.load_tokens() is None
+    assert again.load_identity() == IDENTITY
+    assert again.queue_size() == 2  # nothing else was touched
+    protector.fail_unprotect = False
+    assert again.load_tokens() == TOKENS  # the stored row was never wiped

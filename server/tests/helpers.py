@@ -6,10 +6,17 @@ cookies, register/login, child creation, pairing + enrollment.
 ``make_client`` returns an un-entered ``TestClient``. Use it as a context
 manager (``with make_client() as client:``) when WebSockets are involved, so
 that HTTP requests and WebSocket sessions share one event loop.
+
+By default the database is in memory, which ``make_engine`` serves through a StaticPool:
+ONE DBAPI connection shared by every thread and session. That is fine for plain HTTP tests,
+but a test that polls the database while a WebSocket handler is writing must pass ``db_path``
+so that each session gets its own connection (as in production).
 """
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -29,8 +36,13 @@ __all__ = [
 ]
 
 
-def make_client(**settings_overrides: Any) -> TestClient:
-    """Fresh app on a fresh in-memory DB; the app is also kept on ``client.app``."""
+def make_client(
+    *, db_path: str | os.PathLike[str] | None = None, **settings_overrides: Any
+) -> TestClient:
+    """Fresh app on a fresh DB; the app is also kept on ``client.app``.
+
+    ``db_path=None`` (default) uses an in-memory DB; a path uses that SQLite file instead.
+    """
     private, public = generate_keypair()
     values: dict[str, Any] = {
         "token_secret": b"t" * 32,
@@ -40,7 +52,8 @@ def make_client(**settings_overrides: Any) -> TestClient:
     }
     values.update(settings_overrides)
     settings = Settings(**values)
-    app = create_app(settings=settings, engine=make_engine("sqlite://"))
+    url = "sqlite://" if db_path is None else f"sqlite:///{Path(db_path).as_posix()}"
+    app = create_app(settings=settings, engine=make_engine(url))
     client = TestClient(app)
     client.app = app  # type: ignore[assignment]
     return client

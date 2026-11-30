@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -63,9 +64,18 @@ def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
 
 
 @pytest.fixture
-def client(fake_clock: FakeClock) -> Iterator[TestClient]:
-    with make_client() as c:  # entered: HTTP and WebSocket share one event loop
-        yield c
+def client(fake_clock: FakeClock, tmp_path: Path) -> Iterator[TestClient]:
+    # A file database on purpose: every session gets its own connection, as in production.
+    # The default in-memory engine is a StaticPool, i.e. ONE connection shared by the test
+    # thread, the HTTP worker threads and the WS handler. Closing a polling session rolls that
+    # shared connection back, which could undo an ack the handler had flushed but not yet
+    # committed (the ack was lost and the poll below timed out).
+    c = make_client(db_path=tmp_path / "ogk.db")
+    try:
+        with c:  # entered: HTTP and WebSocket share one event loop
+            yield c
+    finally:
+        _engine(c).dispose()
 
 
 def _engine(c: TestClient) -> Engine:

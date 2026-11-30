@@ -1,4 +1,4 @@
-
+# OpenGuard Kids — AGENT_SPEC v1.8 (agent design, subordinate to CONTRACT v1.6)
 # OpenGuard Kids — AGENT_SPEC v1.0 (agent design, subordinate to CONTRACT v1.4)
 
 Priority: spec docx > CONTRACT.md > this file > SURFACE.txt. This file never changes a CONTRACT rule; where it adds behaviour, it says "Decision". The executable reference of the sync protocol is `server/tools/fake_agent.py`: the real agent behaves identically unless a section below says otherwise.
@@ -177,3 +177,12 @@ A1a clock, clock_guard (done) | A1b timecalc, matching (done) | A1c domains.py +
 
 - A2 is renumbered: A2c runtime.py (state owner: evaluator, guard, store, command execution), A2d sync_worker.py (heartbeat cycle, event flush, token states), A2e ws_client.py.
 - Command time: handle() gets server time estimated from ServerClock (fallback: guard time) for expiry AND for add_time's local midnight.
+
+## 21. Amendments (v1.8)
+
+- HARD_EXEMPT_HOSTS = (tongdai111.vn, moet.gov.vn). School portal per child via always_allow. The DNS proxy also always exempts the host of identity.server_url / config.json server_url. DNS rule lookup is indexed by domain (the policy now carries 200+ rows).
+- ApiClient.heartbeat raises ValueError for None; Runtime.heartbeat_info always supplies real values (quota_used_sec = today's total seconds, locked = state LOCKED).
+- Child acknowledgement is LOCAL ONLY: kv key child_ack = {"ts": int, "notice_version": str}, written by the service on IPC message child_ack; survives purge, removed by clear_all/unpair; enforcement never depends on it; never sent to the server.
+- Pinning (supersedes section 8 and 17): SHA-256 of the SubjectPublicKeyInfo of the leaf certificate (64 hex lowercase), a list of pins, plus a trusted CA file, all from %ProgramData%\OpenGuardKids\config.json (keys server_url, ca_file, pins) written by the installer; never fetched from the server; websockets use the same ssl context. The installer imports the CA into the machine trust store so the browser can open the child page.
+- Offline policy: N = 30 days (policy TTL). Fail-closed means the last valid restrictions stay; the agent never reverts to allow-all and never hard-locks because of disconnection; banner after 3 minutes without sync, stronger notice after policy expiry; exemptions stay active.
+- open_child_page: tray -> IPC open_child_page -> service POST /child-view/ticket -> {url, expires_at} -> tray opens the browser. Offline: the service answers error offline and the tray shows a local summary from the cached policy and usage.
