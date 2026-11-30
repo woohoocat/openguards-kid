@@ -249,3 +249,9 @@ Reports and changelog endpoints are defined later (dashboard step). The child-vi
 - Transport: the server runs with TLS 1.2+ (self-signed CA allowed in the lab). The agent pins the SHA-256 of the SubjectPublicKeyInfo of the leaf certificate (64 lowercase hex), a list of pins is allowed, and trusts the given CA file. The agent reads `server_url`, `ca_file`, `pins` from its local `config.json` written by the installer and NEVER takes them from the server. Before opening a ticket url (7S3) the tray checks that its host equals the host of `server_url`.
 - Offline: after `expires_at` (30 days without a new policy) the agent keeps every restriction, shows a stronger "not connected" notice, and never switches to allow-all. 30 days is a notification threshold, not a change of enforcement.
 - The agent keeps the child's own acknowledgement (children from age 7) locally only (`kv["child_ack"]`); the server records only the parent's consent (`consent_pairing_code_created`, `device_enrolled`).
+
+## 7S6. Amendments (v1.8, server track): system-issued versions and policy audit details
+
+- `policies.created_by` has no foreign key to `parents`: it holds a parent_id or the literal `system` (7S2). Type and nullability are unchanged; development databases are recreated.
+- Audit of `policy_created` / `policy_updated` (clarifies 7S1): for version 1 `old_value_json` is null and the new value holds all four parts. If no part changed, old and new are both `{}`. Parts are compared after replacing `web.domains` with `web.parent_domains`.
+- `policy_reissued` has no old or new value.

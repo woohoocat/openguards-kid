@@ -1,0 +1,9 @@
+
+1. **The 422 `invalid_policy` path is not confirmed.** `routers/policy.py` and `request_service.py` are not attached. SURFACE.txt only shows `describe_error(exc: ValueError)` and the existing docstring ("ValueError or pydantic ValidationError … before any row is inserted"). I raise a plain `ValueError` on duplicates, which should reach that path. Please check that `put_policy` and `decide_request` map `ValueError` to 422 `invalid_policy`.
+2. **How `write_audit` stores `{}` and `None`.** I pass `{}` and `{}` literally. If it stores `NULL` for falsy values, the 7S6 requirement ("both `{}`") is not met.
+3. **A `web` part without a `domains` key.** I leave it to `PolicyBody` validation, so it is rejected as before. The alternative is to treat a missing key as `[]`. The contract does not say, so I took the literal reading.
+4. **Exact-string duplicate check.** Parent domains are compared as exact strings, with no case-folding, per §7.
+5. **Out of scope, but it blocks 7S2.** `create_policy_version` hardcodes `actor_type="parent"`. 7S6 says `created_by` may be `system`, while `tables.py` in SURFACE still shows a foreign key from `PolicyRow.created_by` to `parents`.
+6. **`categories.csv` is not attached here.** I assume the file from the previous step exists at `common/data/categories.csv`. Whether `DomainStr` accepts the `.test` names is checked only at load time. A rejection would raise `ValueError` on the first policy issue.
+7. **Loader edge cases the spec doesn't mention.** A missing file raises `FileNotFoundError`, not `ValueError`. A blank line or a row with the wrong field count raises `ValueError`. CRLF line endings and quoted fields are accepted.
+8. **`compile_domains` also validates `category_actions` values.** It raises `ValueError` for anything other than `allow` or `block`. Extra keys beyond the six categories are ignored here and left to `PolicyBody` to reject.

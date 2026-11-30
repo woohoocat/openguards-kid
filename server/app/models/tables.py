@@ -198,11 +198,11 @@ class PolicyRow(Base):
     # The EXACT signed JSON text, exactly as issued (CONTRACT section 7). It must
     # never be re-serialized, parsed-and-dumped, or normalized before storing or
     # serving, because the Ed25519 signature is only valid for these exact bytes.
+    # serving, because the Ed25519 signature is only valid for these exact bytes.
     body_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    created_by: Mapped[str] = mapped_column(
-        String(36), ForeignKey("parents.parent_id"), nullable=False
-    )
+    # A parent_id or the literal "system" (CONTRACT 7S6); intentionally no ForeignKey.
+    created_by: Mapped[str] = mapped_column(String(36), nullable=False)
 
 
 class EventRow(Base):

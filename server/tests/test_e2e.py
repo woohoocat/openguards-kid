@@ -359,7 +359,21 @@ def test_unblock_site_approval_reaches_the_agent_as_a_new_policy(env: Env) -> No
     assert env.agent.heartbeat()["latest_policy_version"] == 2
     policy = env.agent.fetch_policy()
     assert policy["version"] == 2
-    assert [d["domain"] for d in policy["web"]["domains"]] == ["example.com"]
+    domains = policy["web"]["domains"]
+    names = [d["domain"] for d in domains]
+    assert len(names) == len(set(names))  # no domain appears twice
+    parent_rows = [d for d in domains if d["source"] == "parent"]
+    assert parent_rows == [
+        {
+            "domain": "example.com",
+            "category": "uncategorized",
+            "action": "allow",
+            "subdomains": True,
+            "source": "parent",
+        }
+    ]
+    assert domains[0] == parent_rows[0]  # parent rows come first
+    assert any(d["source"] == "default" for d in domains)
 
 
 def test_lock_now_is_pushed_live_and_acked(env: Env) -> None:

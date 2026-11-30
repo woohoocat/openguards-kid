@@ -320,19 +320,72 @@ def test_audit_rows_written(session: Session) -> None:
     r2 = _issue(
         session, parent_id, child_id, {"always_allow": ["school.example.edu.vn"]}, ip="10.0.0.2"
     )
+    parent_row = {
+        "domain": "example.com",
+        "category": "uncategorized",
+        "action": "allow",
+        "subdomains": True,
+        "source": "parent",
+    }
+    web3 = copy.deepcopy(policy_dict(r2)["web"])
+    web3["domains"] = [parent_row]
+    r3 = _issue(session, parent_id, child_id, {"web": web3}, now_ms=NOW + 1000, ip="10.0.0.3")
+    r4 = _issue(
+        session,
+        parent_id,
+        child_id,
+        {"always_allow": ["school.example.edu.vn"]},  # identical to the current value
+        now_ms=NOW + 2000,
+        ip="10.0.0.4",
+    )
     session.flush()
     rows = session.scalars(select(AuditLog).order_by(AuditLog.id)).all()
-    assert [r.action for r in rows] == ["policy_created", "policy_updated"]
+    assert [r.action for r in rows] == [
+        "policy_created",
+        "policy_updated",
+        "policy_updated",
+        "policy_updated",
+    ]
     assert all(r.actor_type == "parent" and r.actor_id == parent_id for r in rows)
-    assert [r.ip for r in rows] == ["10.0.0.1", "10.0.0.2"]
-    assert [r.target_id for r in rows] == [str(r1.policy_id), str(r2.policy_id)]
+    assert [r.ip for r in rows] == ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"]
+    assert [r.target_id for r in rows] == [str(r.policy_id) for r in (r1, r2, r3, r4)]
 
+    # version 1: old is null, new holds all four parts; web carries parent_domains, not domains
     assert rows[0].old_value_json is None
     new1 = json.loads(rows[0].new_value_json or "null")
     assert set(new1) == {"time", "apps", "web", "always_allow"}
+    assert "domains" not in new1["web"]
+    assert new1["web"]["parent_domains"] == []
 
+    # version 2: only always_allow changed
     old2 = json.loads(rows[1].old_value_json or "null")
     new2 = json.loads(rows[1].new_value_json or "null")
-    assert old2["always_allow"] == []
-    assert new2["always_allow"] == ["school.example.edu.vn"]
-    assert old2["time"] == new2["time"]
+    assert old2 == {"always_allow": []}
+    assert new2 == {"always_allow": ["school.example.edu.vn"]}
+
+    # version 3: only web changed; domains replaced by parent_domains (parent rows only)
+    base_web = {k: v for k, v in policy_dict(r2)["web"].items() if k != "domains"}
+    old3 = json.loads(rows[2].old_value_json or "null")
+    new3 = json.loads(rows[2].new_value_json or "null")
+    assert old3 == {"web": {**base_web, "parent_domains": []}}
+    assert new3 == {"web": {**base_web, "parent_domains": [parent_row]}}
+
+    # version 4: nothing changed -> both are the empty object, not null
+    assert rows[3].old_value_json == "{}"
+    assert rows[3].new_value_json == "{}"
+
+    # default rows are never written to audit_log
+    def has_default_row(node: Any) -> bool:
+        if isinstance(node, dict):
+            return node.get("source") == "default" or any(
+                has_default_row(v) for v in node.values()
+            )
+        if isinstance(node, list):
+            return any(has_default_row(v) for v in node)
+        return False
+
+    for row in rows:
+        for raw in (row.old_value_json, row.new_value_json):
+            if raw is not None:
+                assert not has_default_row(json.loads(raw))
+                assert "sim-inappropriate-01.test" not in raw

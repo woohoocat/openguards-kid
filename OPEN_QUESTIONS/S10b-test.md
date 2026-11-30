@@ -1,0 +1,12 @@
+
+1. **Clock patching.** I patch only the attribute `app.clock.now_ms`. If any module does `from app.clock import now_ms`, it keeps real time. Then the token, session or expiry checks would disagree with the patched time and the tests would fail in confusing ways.
+2. **Reading the database.** `make_client` does not expose its engine and I may not edit `helpers.py`. The `env` fixture therefore wraps `tests.helpers.make_engine` (with `monkeypatch`) to capture the engine that `make_client` builds. The DB is still `make_engine("sqlite://")` through `make_client`, which uses a StaticPool, so the test's short-lived `Session`s share the app's single connection. That is safe because they run only between requests.
+3. **The IntegrityError test is the real check on the savepoint behaviour.**
+   * The error is injected with a `before_flush` listener on `Session`. It fires only when a `PolicyRow` is about to be inserted, so the earlier device flush passes.
+   * If `db.py` lacks the pysqlite savepoint workaround, rolling back the savepoint can discard the whole transaction. The `last_seen_at == target` assertion would then fail, and that would be a real product finding.
+   * I did not simulate a true two-session race, because the in-memory StaticPool cannot represent one.
+4. **Push check.** I did not open a real WebSocket, because asserting that no message arrives would need a timeout. Instead I spy on `push_policy_changed` and `ConnectionManager.send_to_device`. A parent PUT is used as a positive control to prove the spy works. A push path that bypasses both would go unnoticed.
+5. **PUT body shape.** `web.domains` is sent with only the parent row, relying on §7S1 to rebuild the default rows. The domain `parent-block.com` is assumed valid for `DomainStr`. If the server needs the full compiled table or a different domain form, `custom_parts` is the only place to change.
+6. **Audit `NULL` assumption.** I assert `old_value_json is None` and `new_value_json is None`. If `write_audit` stored the JSON text `"null"` for `old=None`, those two assertions would fail and the product behaviour would need a decision.
+7. **Rate limits.** I could not see the limits on `/token/refresh` and `/auth/login`. The tests stay within a few calls per test at distinct timestamps, but a strict per-key limiter could still return 429.
+8. **History `created_at`.** I assert that the newest row's `created_at` equals the patched `now_ms`. That follows from `created_at=now_ms` in the product code. It is not stated in the §8 table.

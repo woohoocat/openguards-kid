@@ -150,6 +150,20 @@ def _rule(name: str, action: str = "block") -> dict[str, Any]:
     }
 
 
+def _split_domains(policy: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return (parent_rows, default_rows) of web.domains after checking the compile invariants."""
+    domains: list[dict[str, Any]] = policy["web"]["domains"]
+    names = [d["domain"] for d in domains]
+    assert len(names) == len(set(names)), "a domain appears twice"
+    parent = [d for d in domains if d["source"] == "parent"]
+    default = [d for d in domains if d["source"] == "default"]
+    assert default, "compiled default category rows are missing"
+    assert len(parent) + len(default) == len(domains)
+    assert domains[: len(parent)] == parent  # parent rows first, in their given order
+    assert [d["domain"] for d in default] == sorted(d["domain"] for d in default)
+    return parent, default
+
+
 # --------------------------------------------------------------------------- request helpers
 def _post_request(w: World, body: Any, auth: dict[str, str] | None = None) -> Any:
     return w.client.post(f"{API}/requests", json=body, headers=auth if auth is not None else w.auth)
@@ -458,6 +472,8 @@ def test_approve_unblock_domain_adds_rule_in_new_version(
     world: World, fake_clock: FakeClock
 ) -> None:
     v1 = _policy(world)
+    v1_parent, _ = _split_domains(v1)
+    assert v1_parent == []  # version 1 carries default rows only
     rid = _new_request(world, "unblock_site", "example.com")
     fake_clock.now = T0 + 1_000
     r = _decide(world, rid, "approved", note="fine")
@@ -465,7 +481,8 @@ def test_approve_unblock_domain_adds_rule_in_new_version(
 
     v2 = _policy(world)
     assert v2["version"] == 2 and verify(v2, world.public_key)
-    assert v2["web"]["domains"] == [{"domain": "example.com", **ALLOW_RULE}]
+    v2_parent, _ = _split_domains(v2)
+    assert v2_parent == [{"domain": "example.com", **ALLOW_RULE}]
     for key in ("time", "apps", "always_allow"):
         assert v2[key] == v1[key]
     assert {k: v for k, v in v2["web"].items() if k != "domains"} == {
@@ -477,7 +494,7 @@ def test_approve_unblock_domain_adds_rule_in_new_version(
 def test_approve_unblock_domain_replaces_existing_rule(world: World) -> None:
     v1 = _policy(world)
     other = {"domain": "other.com", "category": "education", "action": "allow",
-             "subdomains": True, "source": "default"}
+             "subdomains": True, "source": "parent"}
     blocked = {"domain": "youtube.com", "category": "entertainment", "action": "block",
                "subdomains": False, "source": "parent"}
     assert _put(world, {"web": {**v1["web"], "domains": [blocked, other]}}).status_code == 201
@@ -486,7 +503,11 @@ def test_approve_unblock_domain_replaces_existing_rule(world: World) -> None:
     assert _decide(world, rid, "approved").status_code == 200
     v3 = _policy(world)
     assert v3["version"] == 3
-    assert v3["web"]["domains"] == [{"domain": "youtube.com", **ALLOW_RULE}, other]
+    parent, default = _split_domains(v3)
+    assert parent == [{"domain": "youtube.com", **ALLOW_RULE}, other]
+    youtube_rows = [d for d in v3["web"]["domains"] if d["domain"] == "youtube.com"]
+    assert youtube_rows == [{"domain": "youtube.com", **ALLOW_RULE}]  # exactly one, the parent row
+    assert {"youtube.com", "other.com"}.isdisjoint(d["domain"] for d in default)
 
 
 def test_approve_exe_in_blocklist_mode_removes_the_rule(world: World) -> None:
