@@ -168,7 +168,7 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
 
 ## 7f. Amendments (v1.6)
 
-- POST /token/refresh: a revoked refresh token or a revoked device answers 401 `device_revoked`; an unknown or expired token still answers 401 `invalid_token`.
+- POST /token/refresh: a revoked refresh token or a revoked device answers 401 `device_revoked`; an unknown or expired token still answers 401 `invalid_token`. A revoked token or device wins over expiry.
 - Automatic policy re-issue: when the latest policy of a child has less than 7 days left, the server issues a new version with unchanged content, audit action `policy_reissued` (actor_type system), and sends policy_changed. Triggered from the heartbeat handler.
 - web.domains is always recompiled by the server: default category table plus the parent's own rules (source parent overrides the default for the same domain) on every new policy version.
 
@@ -196,7 +196,7 @@ Tokens: session = opaque 32-byte base64url, DB stores sha256 hex. csrf_token = b
 | POST /requests/{request_id}/decision    | S | {decision,note?,minutes?} → 200 updated request row (exact fields in §7d) |
 | POST /children/{child_id}/purge         | S                        | {password} → 200 (see §7b purge)                                                                                                                                                                 |
 | POST /enroll                            | -                        | {code,fingerprint_hash,device_name} → 201 {device_id,child_id,access_token,access_expires_at,refresh_token,refresh_expires_at,server_public_key,policy}; bad code → 400 `invalid_pairing_code` |
-| POST /token/refresh                     | -                        | {refresh_token} → {access_token,access_expires_at,refresh_expires_at}; bad → 401 `invalid_token`                                                                                               |
+| POST /token/refresh                     | -                        | {refresh_token} → {access_token,access_expires_at,refresh_expires_at}; revoked → 401 `device_revoked`, unknown or expired → 401 `invalid_token`                                                                                               |
 | POST /heartbeat                         | D                        | §6 request → §6 response; updates last_seen_at / last_policy_version_seen, marks returned commands `delivered`, applies command_results                                                       |
 | GET /policy                             | D                        | → signed Policy (latest for the device's child)                                                                                                                                                   |
 | POST /events                            | D                        | EventBatch → 200 {accepted,duplicate} (§2 rules)                                                                                                                                                 |

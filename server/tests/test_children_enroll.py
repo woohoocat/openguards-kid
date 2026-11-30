@@ -363,7 +363,7 @@ def test_revoke_device(
     assert r.status_code == 204
 
     r = anon.post("/api/v1/token/refresh", json={"refresh_token": enrolled["refresh_token"]})
-    assert r.status_code == 401 and _code(r) == "invalid_token"
+    assert r.status_code == 401 and _code(r) == "device_revoked"
     r = anon.get(DEVICE_URL, headers=bearer)
     assert r.status_code == 401 and _code(r) == "device_revoked"
 
@@ -385,3 +385,139 @@ def test_revoke_device(
         dev = s.get(Device, device_id)
         assert dev is not None and dev.revoked_at == T0 + 5_000
         assert list(s.scalars(select(AuditLog.action))).count("device_revoked") == 1
+
+
+# --------------------------------------------------------------------------- refresh (CONTRACT §7f)
+REFRESH_URL = "/api/v1/token/refresh"
+REVOKED_MESSAGE = "device has been revoked"
+
+
+def _refresh(c: TestClient, token: str) -> Any:
+    return c.post(REFRESH_URL, json={"refresh_token": token})
+
+
+def _assert_device_revoked(resp: Any) -> None:
+    assert resp.status_code == 401 and _code(resp) == "device_revoked"
+    assert resp.json()["error"]["message"] == REVOKED_MESSAGE
+
+
+def test_refresh_unknown_token_is_invalid_token(parent_a: Actor, anon: TestClient) -> None:
+    _enrolled_device(parent_a, anon)
+    r = _refresh(anon, "no-such-refresh-token")
+    assert r.status_code == 401 and _code(r) == "invalid_token"
+
+
+def test_refresh_after_parent_revokes_device(
+    parent_a: Actor, anon: TestClient, fake_clock: FakeClock
+) -> None:
+    enrolled = _enrolled_device(parent_a, anon)
+    fake_clock.now = T0 + 5_000
+    r = parent_a.client.delete(f"/api/v1/devices/{enrolled['device_id']}", headers=parent_a.h)
+    assert r.status_code == 204
+    _assert_device_revoked(_refresh(anon, enrolled["refresh_token"]))
+
+
+def test_refresh_with_revoked_row_only(
+    parent_a: Actor, anon: TestClient, engine: Engine, fake_clock: FakeClock
+) -> None:
+    enrolled = _enrolled_device(parent_a, anon)
+    with Session(engine) as s:  # the device itself stays active
+        row = s.get(RefreshToken, sha256_hex(enrolled["refresh_token"]))
+        assert row is not None
+        row.revoked_at = T0 + 1_000
+        s.commit()
+    fake_clock.now = T0 + 2_000
+    _assert_device_revoked(_refresh(anon, enrolled["refresh_token"]))
+
+
+def test_refresh_with_revoked_device_row_only(
+    parent_a: Actor, anon: TestClient, engine: Engine, fake_clock: FakeClock
+) -> None:
+    enrolled = _enrolled_device(parent_a, anon)
+    with Session(engine) as s:  # the refresh token row stays unrevoked
+        dev = s.get(Device, enrolled["device_id"])
+        assert dev is not None
+        dev.revoked_at = T0 + 1_000
+        s.commit()
+        row = s.get(RefreshToken, sha256_hex(enrolled["refresh_token"]))
+        assert row is not None and row.revoked_at is None
+    fake_clock.now = T0 + 2_000
+    _assert_device_revoked(_refresh(anon, enrolled["refresh_token"]))
+
+
+def test_refresh_expired_token_is_invalid_token(
+    parent_a: Actor, anon: TestClient, settings: Settings, fake_clock: FakeClock
+) -> None:
+    enrolled = _enrolled_device(parent_a, anon)
+    fake_clock.now = T0 + settings.refresh_ttl_sec * 1000  # expires_at is exclusive
+    r = _refresh(anon, enrolled["refresh_token"])
+    assert r.status_code == 401 and _code(r) == "invalid_token"
+
+
+def test_refresh_revoked_and_expired_is_device_revoked(
+    parent_a: Actor, anon: TestClient, settings: Settings, fake_clock: FakeClock
+) -> None:
+    enrolled = _enrolled_device(parent_a, anon)
+    fake_clock.now = T0 + 5_000
+    r = parent_a.client.delete(f"/api/v1/devices/{enrolled['device_id']}", headers=parent_a.h)
+    assert r.status_code == 204
+    fake_clock.now = T0 + settings.refresh_ttl_sec * 1000 + 1  # now also past expiry
+    _assert_device_revoked(_refresh(anon, enrolled["refresh_token"]))
+
+
+def test_refresh_revoked_row_and_expired_is_device_revoked(
+    parent_a: Actor, anon: TestClient, engine: Engine, settings: Settings,
+    fake_clock: FakeClock,
+) -> None:
+    enrolled = _enrolled_device(parent_a, anon)
+    with Session(engine) as s:  # revoked row, active device
+        row = s.get(RefreshToken, sha256_hex(enrolled["refresh_token"]))
+        assert row is not None
+        row.revoked_at = T0 + 1_000
+        s.commit()
+    fake_clock.now = T0 + settings.refresh_ttl_sec * 1000 + 1
+    _assert_device_revoked(_refresh(anon, enrolled["refresh_token"]))
+
+
+def test_refresh_revoked_device_and_expired_unrevoked_row_is_device_revoked(
+    parent_a: Actor, anon: TestClient, engine: Engine, settings: Settings,
+    fake_clock: FakeClock,
+) -> None:
+    enrolled = _enrolled_device(parent_a, anon)
+    with Session(engine) as s:  # revoked device, unrevoked row
+        dev = s.get(Device, enrolled["device_id"])
+        assert dev is not None
+        dev.revoked_at = T0 + 1_000
+        s.commit()
+    fake_clock.now = T0 + settings.refresh_ttl_sec * 1000 + 1
+    _assert_device_revoked(_refresh(anon, enrolled["refresh_token"]))
+
+
+def test_refresh_succeeds_twice_with_the_same_token(
+    parent_a: Actor, anon: TestClient, settings: Settings, engine: Engine,
+    fake_clock: FakeClock,
+) -> None:
+    enrolled = _enrolled_device(parent_a, anon)
+    token = enrolled["refresh_token"]
+    expected_keys = {"access_token", "access_expires_at", "refresh_expires_at"}
+
+    fake_clock.now = T0 + DAY_MS
+    first = _refresh(anon, token)
+    assert first.status_code == 200
+    fake_clock.now = T0 + 2 * DAY_MS
+    second = _refresh(anon, token)
+    assert second.status_code == 200
+
+    for resp, at in ((first, T0 + DAY_MS), (second, T0 + 2 * DAY_MS)):
+        body = resp.json()
+        assert set(body) == expected_keys
+        assert body["access_expires_at"] == at + settings.access_ttl_sec * 1000
+        assert body["refresh_expires_at"] == at + settings.refresh_ttl_sec * 1000
+        assert parse_access_token(body["access_token"], settings.token_secret, at) == (
+            enrolled["device_id"]
+        )
+
+    with Session(engine) as s:  # no rotation: still exactly the one enrolled token row
+        rows = list(s.scalars(select(RefreshToken).where(
+            RefreshToken.device_id == enrolled["device_id"])))
+        assert [r.token_hash for r in rows] == [sha256_hex(token)]

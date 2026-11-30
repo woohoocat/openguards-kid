@@ -1,4 +1,4 @@
-"""Device enrollment and token refresh (CONTRACT §7b, §8)."""
+"""Device enrollment and token refresh (CONTRACT §7b, §7f, §8)."""
 
 from __future__ import annotations
 
@@ -40,6 +40,11 @@ def _invalid_pairing_code() -> ApiError:
 
 def _invalid_token() -> ApiError:
     return ApiError(401, "invalid_token", "invalid refresh token")
+
+
+def _device_revoked() -> ApiError:
+    # Same status, code and message as get_current_device in app.deps (CONTRACT §7f, §8).
+    return ApiError(401, "device_revoked", "device has been revoked")
 
 
 @router.post("/enroll", status_code=201)
@@ -143,10 +148,16 @@ def refresh_token(
 ) -> dict[str, Any]:
     now = clock.now_ms()
     row = db.get(RefreshToken, sha256_hex(body.refresh_token))
-    if row is None or row.revoked_at is not None or row.expires_at <= now:
+    if row is None:
         raise _invalid_token()
+    if row.revoked_at is not None:  # wins over expiry: a revoked token is never "just expired"
+        raise _device_revoked()
     device = db.get(Device, row.device_id)
-    if device is None or device.revoked_at is not None:
+    if device is None:
+        raise _invalid_token()
+    if device.revoked_at is not None:
+        raise _device_revoked()
+    if row.expires_at <= now:
         raise _invalid_token()
 
     # Sliding window, NO rotation: the same refresh token stays valid.

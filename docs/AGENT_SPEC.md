@@ -172,3 +172,8 @@ A1a clock, clock_guard (done) | A1b timecalc, matching (done) | A1c domains.py +
 - Store: tokens are ONE kv row "tokens" (base64 of the protected JSON). Identity present but tokens unreadable = "needs pairing again": the worker keeps enforcing the last policy, never wipes anything.
 - ApiClient.get_policy returns the RAW dict; the sync worker verifies it against the stored public key and rejects a lower version.
 - PRIVACY: purge and unpair use secure_delete plus a WAL checkpoint (A2a-fix).
+
+## 19. Amendments (v1.6)
+
+- A2 is renumbered: A2c runtime.py (state owner: evaluator, guard, store, command execution), A2d sync_worker.py (heartbeat cycle, event flush, token states), A2e ws_client.py.
+- Command time: handle() gets server time estimated from ServerClock (fallback: guard time) for expiry AND for add_time's local midnight.
