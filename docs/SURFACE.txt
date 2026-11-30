@@ -1,177 +1,148 @@
 ## common/__init__.py
 ## common/models.py
-class EventType
-class Category
-class Action
-class CommandType
-class CommandStatus
-class RequestKind
-class RequestStatus
-class Role
-class LockReason
-def _normalize_uuid(value: object) -> str
-def _validate_domain(value: str) -> str
-def _validate_exe_name(value: str) -> str
-def _validate_b64url_nopad(value: str) -> str
-def _validate_timezone(value: str) -> str
-class _Wire
-def _check_window(issued_at: int, expires_at: int) -> None
-class Event
-def _check_type_rules(self) -> Self
-class EventBatch
-class DailyQuotaMin
-class TimeRules
-def _check_warn_before_min(cls, value: tuple[int, ...]) -> tuple[int, ...]
-class AppRule
-class AppRules
-class DomainRule
-class WebRules
-def _all_categories_present(cls, value: dict[Category, Action]) -> dict[Category, Action]
-class PolicyBody
-def _check_expiry(self) -> Self
-class Policy
-class CommandBody
-def _check_params_and_expiry(self) -> Self
-class Command
-class CommandResult
-def _status_subset(cls, value: CommandStatus) -> CommandStatus
-class HeartbeatRequest
-class HeartbeatResponse
+class EventType(StrEnum)
+class Category(StrEnum)
+class Action(StrEnum)
+class CommandType(StrEnum)
+class CommandStatus(StrEnum)
+class RequestKind(StrEnum)
+class RequestStatus(StrEnum)
+class Role(StrEnum)
+class LockReason(StrEnum)
+_LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+_DOMAIN_RE = re.compile(f'(?:{_LABEL}\\.)+{_LABEL}')
+_EXE_FORBIDDEN = frozenset('/\\:*?"<>|')
+_B64URL_RE = re.compile('[A-Za-z0-9_-]+')
+class _Wire(BaseModel)
+_APP_SUBJECT_TYPES = frozenset({EventType.APP_START, EventType.APP_STOP, EventType.BLOCKED_
+_DOMAIN_SUBJECT_TYPES = frozenset({EventType.DOMAIN_QUERY, EventType.BLOCKED_DOMAIN})
+_ZERO_DURATION_TYPES = frozenset({EventType.APP_START, EventType.DOMAIN_QUERY, EventType.BLOC
+_ALLOWED_WARN_BEFORE_MIN = frozenset({10, 5, 1})
+_WARNING_SECONDS = frozenset({600, 300, 60})
+_LOCK_REASONS = frozenset((r.value for r in LockReason))
+class Event(_Wire)
+    ts: Timestamp
+    device_id: UuidStr
+    child_id: UuidStr
+    type: EventType
+    subject: str | None
+    duration_sec: NonNegInt
+    policy_id: StrictInt
+class EventBatch(_Wire)
+    batch_id: UuidStr
+    events: Annotated[tuple[Event, ...], Field(min_length=1, max_length=500)]
+class DailyQuotaMin(_Wire)
+    weekday: QuotaMin
+    weekend: QuotaMin
+class TimeRules(_Wire)
+    daily_quota_min: DailyQuotaMin
+    schedule: Annotated[tuple[ScheduleRow, ...], Field(min_length=7, max_length=7)]
+    group_budget_min: dict[Category, QuotaMin]
+    warn_before_min: tuple[NonNegInt, ...]
+    grace_sec: NonNegInt
+    idle_timeout_sec: NonNegInt
+class AppRule(_Wire)
+    rule_id: Annotated[str, StringConstraints(min_length=1)]
+    name: ExeName
+    sha256: Sha256Hex | None
+    category: Category
+    action: Action
+    source: RuleSource
+class AppRules(_Wire)
+    mode: Literal['blocklist', 'allowlist']
+    rules: tuple[AppRule, ...]
+class DomainRule(_Wire)
+    domain: DomainStr
+    category: Category
+    action: Action
+    subdomains: StrictBool
+    source: RuleSource
+class WebRules(_Wire)
+    category_actions: dict[Category, Action]
+    domains: tuple[DomainRule, ...]
+    safesearch: StrictBool
+    doh_block: tuple[DomainStr, ...]
+class PolicyBody(_Wire)
+    policy_id: StrictInt
+    version: Annotated[int, Field(strict=True, ge=1)]
+    child_id: UuidStr
+    issued_at: Timestamp
+    expires_at: Timestamp
+    timezone: Timezone
+    time: TimeRules
+    apps: AppRules
+    web: WebRules
+    always_allow: tuple[DomainStr, ...]
+class Policy(PolicyBody)
+    signature: Base64UrlNoPad
+class CommandBody(_Wire)
+    command_id: UuidStr
+    device_id: UuidStr
+    type: CommandType
+    params: dict[str, StrictInt]
+    issued_at: Timestamp
+    expires_at: Timestamp
+    issued_by: UuidStr
+class Command(CommandBody)
+    signature: Base64UrlNoPad
+_RESULT_STATUSES = frozenset({CommandStatus.APPLIED, CommandStatus.REJECTED, CommandStatu
+class CommandResult(_Wire)
+    command_id: UuidStr
+    status: CommandStatus
+class HeartbeatRequest(_Wire)
+    policy_version: NonNegInt
+    quota_used_sec: NonNegInt
+    locked: StrictBool
+    agent_version: Annotated[str, StringConstraints(min_length=1)]
+    command_results: tuple[CommandResult, ...]
+class HeartbeatResponse(_Wire)
+    latest_policy_version: NonNegInt
+    commands: tuple[Command, ...]
 def to_wire(model: BaseModel) -> dict[str, Any]
 ## common/signing.py
-def _b64u_encode(raw: bytes) -> str
-def _b64u_decode(text: str) -> bytes
-def _load_private_key(private_key_b64u: str) -> Ed25519PrivateKey
-def _load_public_key(public_key_b64u: str) -> Ed25519PublicKey
-def _plain(obj: Any, path: str) -> Any
+_SIGNATURE_FIELD = 'signature'
+_KEY_BYTES = 32
+_SIGNATURE_BYTES = 64
+_B64URL_RE = re.compile('[A-Za-z0-9_-]*')
 def canonical_bytes(obj: Any) -> bytes
 def generate_keypair() -> tuple[str, str]
 def sign(body: Mapping[str, Any], private_key_b64u: str) -> dict[str, Any]
 def verify(signed: Mapping[str, Any], public_key_b64u: str) -> bool
 def batch_content_hash(events: Sequence[Mapping[str, Any]]) -> str
-## common/tests/__init__.py
-## common/tests/test_models.py
-def make_event(**over: Any) -> dict[str, Any]
-def make_policy_dict() -> dict[str, Any]
-def make_command_dict(**over: Any) -> dict[str, Any]
-def change(base: dict[str, Any], path: str, value: Any) -> dict[str, Any]
-def assert_plain(obj: Any) -> None
-def test_enum_values_are_exact() -> None
-def test_models_are_frozen_and_forbid_extras() -> None
-def test_uuid_uppercase_is_normalized() -> None
-def test_uuid_invalid(bad: Any) -> None
-def test_event_valid_per_type(type_: str, subject: str | None, duration: int) -> None
-def test_event_invalid(over: dict[str, Any]) -> None
-def test_event_ts_zero_is_allowed() -> None
-def test_event_missing_field(field: str) -> None
-def test_batch_valid_bounds() -> None
-def test_batch_size_out_of_range(count: int) -> None
-def test_batch_invalid_other() -> None
-def test_batch_round_trip() -> None
-def test_policy_valid() -> None
-def test_policy_body_without_signature_and_rejects_signature() -> None
-def test_policy_uppercase_uuid_normalized() -> None
-def test_timezone_valid(tz: str) -> None
-def test_timezone_invalid(tz: Any) -> None
-def test_policy_expiry_must_follow_issue(issued: int, expires: int) -> None
-def test_policy_expiry_minimal_valid() -> None
-def test_policy_scalar_invalid(path: str, value: Any) -> None
-def test_schedule_valid_all_zero_and_all_one() -> None
-def test_schedule_invalid(schedule: list[Any]) -> None
-def test_quota_valid(value: int) -> None
-def test_time_rules_invalid(path: str, value: Any) -> None
-def test_group_budget_absent_category_is_ok() -> None
-def test_warn_before_min_valid(warn: list[int]) -> None
-def test_warn_before_min_invalid(warn: list[int]) -> None
-def test_app_rule_sha256_valid() -> None
-def test_app_rule_sha256_invalid(sha: Any) -> None
-def test_app_rules_invalid(path: str, value: Any) -> None
-def test_app_mode_allowlist_valid() -> None
-def test_domain_valid(domain: str) -> None
-def test_domain_invalid_everywhere(domain: Any) -> None
-def test_web_rules_invalid(path: str, value: Any) -> None
-def test_category_actions_missing_any_category(category: str) -> None
-def test_category_actions_extra_or_bad_values() -> None
-def test_policy_signature_valid_without_padding() -> None
-def test_policy_signature_invalid(sig: Any) -> None
-def test_policy_missing_fields(path: str) -> None
-def test_policy_extra_fields_forbidden() -> None
-def test_command_valid(type_: str, params: dict[str, int]) -> None
-def test_command_params_invalid(type_: str, params: Any) -> None
-def test_command_invalid_other(over: dict[str, Any]) -> None
-def test_command_uppercase_uuids_normalized() -> None
-def test_command_body_and_signature() -> None
-def test_command_missing_field(field: str) -> None
-def make_heartbeat_request(**over: Any) -> dict[str, Any]
-def test_heartbeat_request_valid() -> None
-def test_heartbeat_request_invalid(over: dict[str, Any]) -> None
-def test_heartbeat_request_missing_field(field: str) -> None
-def test_heartbeat_response_valid_and_round_trip() -> None
-def test_heartbeat_response_invalid(data: dict[str, Any]) -> None
-def test_policy_round_trip_equality() -> None
-def test_policy_round_trip_keeps_nulls_and_string_enums() -> None
-def test_command_round_trip_equality(type_: str, params: dict[str, int]) -> None
-def test_event_round_trip_keeps_null_subject() -> None
-def test_round_trip_normalizes_uppercase_uuid() -> None
-## common/tests/test_signing.py
-def _b64u(raw: bytes) -> str
-def _signed(name: str) -> dict[str, Any]
-def test_golden_keys_derive_from_seed() -> None
-def test_canonical_bytes_matches_golden(name: str) -> None
-def test_sign_matches_golden(name: str) -> None
-def test_verify_golden_true(name: str) -> None
-def test_golden_signature_independently_valid(name: str) -> None
-def test_signature_format_is_unpadded_base64url() -> None
-def test_vietnamese_is_not_ascii_escaped() -> None
-def test_event_batch_hash_matches_golden() -> None
-def test_event_batch_hash_preserves_order_and_detects_change() -> None
-def test_batch_hash_keeps_nested_signature_keys() -> None
-def test_sample_bodies_validate_through_models() -> None
-def test_tampered_field_fails_verify(index: int) -> None
-def test_tampered_extra_and_missing_fields_fail_verify() -> None
-def test_wrong_public_key_fails_verify() -> None
-def test_float_present_raises_value_error(index: int) -> None
-def test_every_float_variant_rejected_anywhere(value: float) -> None
-def test_garbage_signature_returns_false(index: int) -> None
-def test_canonical_bytes_strips_only_top_level_signature() -> None
-def test_canonical_bytes_sorted_compact_and_order_independent() -> None
-def test_canonical_bytes_ints_bools_and_tuples() -> None
-def test_canonical_bytes_list_order_preserved() -> None
-def test_canonical_bytes_rejects_non_json_types(obj: Any) -> None
-def test_canonical_bytes_does_not_mutate_input() -> None
-def test_generate_keypair_format_and_uniqueness() -> None
-def test_sign_verify_round_trip_with_fresh_keys() -> None
-def test_sign_returns_new_dict_and_does_not_mutate_body() -> None
-def test_sign_ignores_and_overwrites_existing_signature() -> None
-def test_sign_rejects_bad_private_key(bad_key: Any) -> None
-def test_sign_rejects_non_mapping_body() -> None
-def test_verify_never_raises_on_garbage_signed(signed: Any) -> None
-def test_verify_never_raises_on_garbage_public_key(bad_key: Any) -> None
-def test_verify_rejects_padded_and_wrong_length_signatures() -> None
-def test_verify_rejects_non_canonical_trailing_bits() -> None
-def test_verify_ignores_key_order_but_not_values() -> None
-def test_batch_content_hash_rejects_bad_input() -> None
 ## server/app/__init__.py
 ## server/app/clock.py
 def now_ms() -> int
 ## server/app/config.py
+DEV_KEYS_PATH = Path('server') / 'dev_keys.json'
+_FALSE_VALUES = frozenset({'0', 'false', 'no', 'off', ''})
+@dataclass(frozen=True, kw_only=True)
 class Settings
-def _b64u_encode(data: bytes) -> str
-def _b64u_decode(text: str) -> bytes
-def _parse_bool(value: str) -> bool
-def _load_dev_file() -> dict[str, str]
-def _write_dev_file(data: dict[str, str]) -> None
+    db_url: str
+    token_secret: bytes
+    signing_private_key_b64u: str
+    signing_public_key_b64u: str
+    access_ttl_sec: int
+    refresh_ttl_sec: int
+    session_ttl_sec: int
+    pairing_ttl_sec: int
+    lockout_threshold: int
+    lockout_sec: int
+    min_password_len: int
+    login_rate: tuple[int, int]
+    enroll_rate: tuple[int, int]
+    cookie_secure: bool
 def load_settings() -> Settings
 def get_settings() -> Settings
 ## server/app/db.py
-def _set_sqlite_pragmas(dbapi_connection: Any, connection_record: Any) -> None
+DEFAULT_DATABASE_URL = 'sqlite:///./ogk.db'
 def make_engine(url: str=DEFAULT_DATABASE_URL) -> Engine
 def get_session() -> Iterator[Session]
 def create_all(engine: Engine) -> None
 ## server/app/deps.py
-class ApiError
-def __init__(self, status: int, code: str, message: str) -> None
-def _error_response(status: int, code: str, message: str) -> JSONResponse
+COOKIE_NAME = 'ogk_session'
+CSRF_HEADER = 'X-CSRF-Token'
+class ApiError(Exception)
+    def __init__(self, status: int, code: str, message: str) -> None
 async def api_error_handler(request: Request, exc: Exception) -> JSONResponse
 async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse
 async def http_error_handler(request: Request, exc: Exception) -> JSONResponse
@@ -184,56 +155,168 @@ def require_csrf(request: Request, settings: SettingsDep) -> None
 def get_current_device(request: Request, db: DbSession, settings: SettingsDep) -> Device
 ## server/app/jobs/__init__.py
 ## server/app/jobs/retention.py
-def _rows(session: Session, stmt: Delete | Update) -> int
-def _chunks(values: Sequence[str]) -> Iterator[list[str]]
+DAY_MS = 86400000
+EVENTS_MS = 90 * DAY_MS
+INGESTED_BATCHES_MS = 90 * DAY_MS
+COMMANDS_MS = 90 * DAY_MS
+CHILD_REQUESTS_MS = 90 * DAY_MS
+POLICY_SUPERSEDED_MS = 90 * DAY_MS
+REVOKED_DEVICE_MS = 30 * DAY_MS
+PAIRING_CODE_MS = 1 * DAY_MS
+TOKEN_MS = 30 * DAY_MS
+AUDIT_IP_MS = 90 * DAY_MS
+AUDIT_LOG_MS = 365 * DAY_MS
+COUNT_KEYS: tuple[str, ...] = ('events', 'ingested_batches', 'commands', 'child_requests', 'devices'
+_CHUNK = 500
 def run_retention(session: Session, now_ms: int) -> dict[str, int]
 def main() -> int
 ## server/app/main.py
-def _mount_routers(app: FastAPI) -> None
+API_PREFIX = '/api/v1'
 def create_app(settings: Settings | None=None, engine: Engine | None=None) -> FastAPI
 ## server/app/models/__init__.py
 ## server/app/models/tables.py
-class Base
-def _in_list(values: 'list[str] | tuple[str, ...]') -> str
-def _enum_check(column: str, enum_cls: type[StrEnum], name: str) -> CheckConstraint
-def _uuid_pk() -> Mapped[str]
-class Parent
-class Child
-class Device
-class PairingCode
-class RefreshToken
-class WebSession
-class PolicyRow
-class EventRow
-class IngestedBatch
-class CommandRow
-class ChildRequest
-class AuditLog
+ACTOR_TYPES: tuple[str, ...] = ('parent', 'child', 'device', 'system')
+class Base(DeclarativeBase)
+class Parent(Base)
+    parent_id: Mapped[str]
+    email: Mapped[str]
+    password_hash: Mapped[str]
+    role: Mapped[str]
+    failed_login_count: Mapped[int]
+    locked_until: Mapped[int | None]
+    totp_secret_enc: Mapped[str | None]
+    created_at: Mapped[int]
+class Child(Base)
+    child_id: Mapped[str]
+    parent_id: Mapped[str]
+    display_name: Mapped[str]
+    age_group: Mapped[str]
+    created_at: Mapped[int]
+    parent: Mapped['Parent']
+class Device(Base)
+    device_id: Mapped[str]
+    child_id: Mapped[str]
+    parent_id: Mapped[str]
+    device_name: Mapped[str]
+    fingerprint_hash: Mapped[str]
+    secret_hash: Mapped[str]
+    enrolled_at: Mapped[int]
+    last_seen_at: Mapped[int | None]
+    last_policy_version_seen: Mapped[int | None]
+    revoked_at: Mapped[int | None]
+    child: Mapped['Child']
+class PairingCode(Base)
+    code_hash: Mapped[str]
+    parent_id: Mapped[str]
+    child_id: Mapped[str]
+    expires_at: Mapped[int]
+    used_at: Mapped[int | None]
+class RefreshToken(Base)
+    token_hash: Mapped[str]
+    device_id: Mapped[str]
+    issued_at: Mapped[int]
+    expires_at: Mapped[int]
+    revoked_at: Mapped[int | None]
+class WebSession(Base)
+    session_hash: Mapped[str]
+    parent_id: Mapped[str]
+    created_at: Mapped[int]
+    expires_at: Mapped[int]
+    revoked_at: Mapped[int | None]
+class PolicyRow(Base)
+    policy_id: Mapped[int]
+    child_id: Mapped[str]
+    version: Mapped[int]
+    body_json: Mapped[str]
+    created_at: Mapped[int]
+    created_by: Mapped[str]
+class EventRow(Base)
+    id: Mapped[int]
+    ts: Mapped[int]
+    device_id: Mapped[str]
+    child_id: Mapped[str]
+    type: Mapped[str]
+    subject: Mapped[str | None]
+    duration_sec: Mapped[int]
+    policy_id: Mapped[int]
+class IngestedBatch(Base)
+    batch_id: Mapped[str]
+    device_id: Mapped[str]
+    content_hash: Mapped[str]
+    event_count: Mapped[int]
+    received_at: Mapped[int]
+class CommandRow(Base)
+    command_id: Mapped[str]
+    device_id: Mapped[str]
+    type: Mapped[str]
+    status: Mapped[str]
+    issued_by: Mapped[str]
+    issued_at: Mapped[int]
+    expires_at: Mapped[int]
+    delivered_at: Mapped[int | None]
+    applied_at: Mapped[int | None]
+    body_json: Mapped[str]
+class ChildRequest(Base)
+    request_id: Mapped[str]
+    child_id: Mapped[str]
+    device_id: Mapped[str]
+    kind: Mapped[str]
+    subject: Mapped[str | None]
+    status: Mapped[str]
+    created_at: Mapped[int]
+    decided_at: Mapped[int | None]
+    decided_by: Mapped[str | None]
+    response_note: Mapped[str | None]
+class AuditLog(Base)
+    id: Mapped[int]
+    ts: Mapped[int]
+    actor_type: Mapped[str]
+    actor_id: Mapped[str]
+    ip: Mapped[str | None]
+    action: Mapped[str]
+    target_type: Mapped[str]
+    target_id: Mapped[str]
+    old_value_json: Mapped[str | None]
+    new_value_json: Mapped[str | None]
 ## server/app/routers/__init__.py
 ## server/app/routers/auth.py
-class RegisterRequest
-class LoginRequest
-def _normalize_email(raw: str) -> str
-def _invalid_credentials() -> ApiError
+_EMAIL_RE = re.compile('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+_MAX_EMAIL_LEN = 254
+_MAX_PASSWORD_LEN = 1024
+_DUMMY_HASH = hash_password('openguard-kids-dummy-password')
+class RegisterRequest(BaseModel)
+    email: str
+    password: str
+class LoginRequest(BaseModel)
+    email: str
+    password: str
 def register(body: RegisterRequest, request: Request, db: DbSession, settings: SettingsDep) -> dict[str, Any]
 def login(body: LoginRequest, request: Request, response: Response, db: DbSession, settings: SettingsDep) -> dict[str, Any]
 def logout(request: Request, db: DbSession, settings: SettingsDep, session: Annotated[WebSession, Depends(get_current_session)], _csrf: Annotated[None, Depends(require_csrf)]) -> Response
 def me(request: Request, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)]) -> dict[str, Any]
 ## server/app/routers/children.py
-class CreateChildRequest
+_CODE_ATTEMPTS = 5
+class CreateChildRequest(BaseModel)
+    display_name: str
+    age_group: Literal['6_11']
 def create_child(body: CreateChildRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
 def list_children(db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]
 def create_pairing_code(child_id: str, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
 def revoke_device(device_id: str, request: Request, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> Response
 ## server/app/routers/commands.py
-class IssueCommandRequest
+PARENT_COMMAND_TYPES = frozenset({CommandType.LOCK_NOW, CommandType.UNLOCK, CommandType.ADD_T
+class IssueCommandRequest(BaseModel)
+    type: str
+    params: dict[str, Any]
 async def post_command(device_id: str, body: IssueCommandRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
 def list_commands(device_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]
 ## server/app/routers/enroll.py
-class EnrollRequest
-class RefreshRequest
-def _invalid_pairing_code() -> ApiError
-def _invalid_token() -> ApiError
+class EnrollRequest(BaseModel)
+    code: str
+    fingerprint_hash: str
+    device_name: str
+class RefreshRequest(BaseModel)
+    refresh_token: str
 def enroll(body: EnrollRequest, request: Request, db: DbSession, settings: SettingsDep) -> dict[str, Any]
 def refresh_token(body: RefreshRequest, db: DbSession, settings: SettingsDep) -> dict[str, Any]
 ## server/app/routers/events.py
@@ -242,35 +325,39 @@ def post_events(batch: EventBatch, db: DbSession, device: Annotated[Device, Depe
 def post_heartbeat(body: HeartbeatRequest, db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]
 def get_policy(db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]
 ## server/app/routers/policy.py
-class PutPolicyRequest
+_PART_KEYS: tuple[str, ...] = ('time', 'apps', 'web', 'always_allow')
+class PutPolicyRequest(BaseModel)
+    time: Any
+    apps: Any
+    web: Any
+    always_allow: Any
 def describe_error(exc: ValueError) -> str
 async def push_policy_changed(app: FastAPI, db: Session, child_id: str, version: int) -> None
 def get_policy(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> dict[str, Any]
 async def put_policy(child_id: str, body: PutPolicyRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
 def policy_history(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]
 ## server/app/routers/purge.py
-class PurgeRequest
-def _delete(db: Session, stmt: Delete) -> int
+class PurgeRequest(BaseModel)
+    password: str
 async def purge_child_data(child_id: str, body: PurgeRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, int]
 ## server/app/routers/requests.py
-class CreateRequestBody
-class DecisionBody
-def _list(db: DbSession, child_id: str, status: RequestStatus | None) -> list[dict[str, Any]]
+class CreateRequestBody(BaseModel)
+    kind: RequestKind
+    subject: str | None
+class DecisionBody(BaseModel)
+    decision: Literal['approved', 'denied']
+    note: str | None
+    minutes: Annotated[int, Field(strict=True, ge=1, le=120)] | None
 def post_request(body: CreateRequestBody, db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]
 def list_device_requests(db: DbSession, device: Annotated[Device, Depends(get_current_device)], status: RequestStatus | None=None) -> list[dict[str, Any]]
 def list_child_requests(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], status: RequestStatus | None=None) -> list[dict[str, Any]]
 async def decide(request_id: str, body: DecisionBody, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]
 ## server/app/routers/ws.py
-def _bearer_token(header: str) -> str | None
-def _authenticate(websocket: WebSocket) -> str | None
-async def _send_outstanding(app: FastAPI, device_id: str, websocket: WebSocket) -> None
-def _handle_message(app: FastAPI, device_id: str, data: Any) -> None
+WS_POLICY_VIOLATION = 1008
 async def device_ws(websocket: WebSocket) -> None
 ## server/app/security.py
-def _b64u_encode(data: bytes) -> str
-def _b64u_decode(text: str) -> bytes
-def _mac(secret: bytes, message: str) -> str
-def _safe_equal(a: str, b: str) -> bool
+PAIRING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+PAIRING_CODE_LENGTH = 8
 def hash_password(pw: str) -> str
 def verify_password(stored: str, pw: str) -> bool
 def validate_password_strength(pw: str, min_len: int=10) -> None
@@ -283,46 +370,391 @@ def check_csrf(session_token: str, csrf: str, secret: bytes) -> bool
 def new_pairing_code() -> str
 def normalize_pairing_code(s: str) -> str
 class RateLimiter
-def __init__(self, max_calls: int, window_sec: int) -> None
-def allow(self, key: str) -> bool
+    def __init__(self, max_calls: int, window_sec: int) -> None
+    def allow(self, key: str) -> bool
 ## server/app/services/__init__.py
 ## server/app/services/audit.py
-def _dump(value: Any) -> str | None
 def write_audit(session: Session, *, actor_type: str, actor_id: str, action: str, target_type: str, target_id: str, ip: str | None=None, old: Any=None, new: Any=None) -> None
 ## server/app/services/command_service.py
+COMMAND_TTL_MS = 10 * 60 * 1000
+PURGE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+_OUTSTANDING_STATUSES = (CommandStatus.PENDING.value, CommandStatus.DELIVERED.value)
 def issue_command(session: Session, *, device: Device, issued_by: str, type: CommandType, params: Mapping[str, Any], now_ms: int, private_key_b64u: str, ip: str | None=None) -> CommandRow
 def outstanding_commands(session: Session, device_id: str, now_ms: int) -> list[CommandRow]
 def mark_delivered(session: Session, rows: Sequence[CommandRow], now_ms: int) -> None
 def apply_results(session: Session, device_id: str, results: Sequence[CommandResult], now_ms: int) -> None
 def command_dict(row: CommandRow) -> dict[str, Any]
 ## server/app/services/event_service.py
-def _batch_conflict() -> ApiError
-def _resolve_existing(existing: IngestedBatch, device: Device, content_hash: str) -> tuple[int, bool]
-def _check_events(session: Session, device: Device, events: Sequence[Event]) -> None
+_INT64_MAX = 2 ** 63 - 1
 def ingest_batch(session: Session, device: Device, batch: EventBatch, now_ms: int) -> tuple[int, bool]
 ## server/app/services/ownership.py
-def _not_found() -> ApiError
 def get_owned_child(session: Session, parent_id: str, child_id: str) -> Child
 def get_owned_device(session: Session, parent_id: str, device_id: str) -> Device
 ## server/app/services/policy_service.py
+DEFAULT_DOH: list[str] = ['dns.google', 'cloudflare-dns.com', 'mozilla.cloudflare-dns.com', 'dn
+_SUPPORTED_AGE_GROUPS = frozenset({'6_11'})
+_DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh'
+_POLICY_TTL_MS = 30 * 24 * 60 * 60 * 1000
+_PART_KEYS: tuple[str, ...] = ('time', 'apps', 'web', 'always_allow')
+_DEFAULT_SCHEDULE_ROW = '0' * 14 + '1' * 28 + '0' * 6
 def build_default_body(child_id: str, age_group: str, policy_id: int, version: int, now_ms: int, domain_rows: Sequence[Mapping[str, Any]]=()) -> dict[str, Any]
 def get_latest_policy(session: Session, child_id: str) -> PolicyRow | None
 def policy_dict(row: PolicyRow) -> dict[str, Any]
-def _plain(value: Any) -> Any
-def _normalize_parts(parts: Mapping[str, Any]) -> dict[str, Any]
-def _parts_of(body: Mapping[str, Any]) -> dict[str, Any]
 def create_policy_version(session: Session, *, child_id: str, created_by: str, private_key_b64u: str, now_ms: int, parts: Mapping[str, Any] | None=None, ip: str | None=None) -> PolicyRow
 ## server/app/services/request_service.py
+DEFAULT_MORE_TIME_MINUTES = 15
 def request_dict(row: ChildRequest) -> dict[str, Any]
-def _validate_subject(kind: RequestKind, subject: str | None) -> None
 def create_request(session: Session, device: Device, kind: RequestKind, subject: str | None, now_ms: int) -> ChildRequest
-def _approve_more_time(session: Session, *, parent: Parent, request_row: ChildRequest, minutes: int | None, private_key_b64u: str, now_ms: int, ip: str | None) -> CommandRow
-def _approve_unblock_site(session: Session, *, parent: Parent, request_row: ChildRequest, private_key_b64u: str, now_ms: int, ip: str | None) -> PolicyRow
 def decide_request(session: Session, *, parent: Parent, request_row: ChildRequest, decision: RequestStatus, note: str | None, minutes: int | None, private_key_b64u: str, now_ms: int, ip: str | None) -> dict[str, Any]
 ## server/app/services/ws_manager.py
 class ConnectionManager
-def __init__(self) -> None
-async def connect(self, device_id: str, ws: WebSocket) -> None
-def disconnect(self, device_id: str, ws: WebSocket) -> None
-async def send_to_device(self, device_id: str, message: dict[str, Any]) -> bool
+    def __init__(self) -> None
+    async def connect(self, device_id: str, ws: WebSocket) -> None
+    def disconnect(self, device_id: str, ws: WebSocket) -> None
+    async def send_to_device(self, device_id: str, message: dict[str, Any]) -> bool
 def get_manager(app: FastAPI) -> ConnectionManager
+## server/tools/__init__.py
+## server/tools/fake_agent.py
+AGENT_VERSION = 'fake-agent-0.1.0'
+HEARTBEAT_INTERVAL_SEC = 60
+BATCH_MAX_EVENTS = 500
+TOKEN_REFRESH_MARGIN_MS = 30000
+class AgentError(Exception)
+class ApiFailure(AgentError)
+    def __init__(self, status: int, code: str, message: str) -> None
+class SignatureError(AgentError)
+class ProtocolError(AgentError)
+class PolicyRollbackError(AgentError)
+class _WsAdapter(Protocol)
+    def send_json(self, obj: dict[str, Any]) -> None
+    def recv_json(self, timeout: float) -> dict[str, Any] | None
+class _TestClientWs
+    def __init__(self, session: Any) -> None
+    def send_json(self, obj: dict[str, Any]) -> None
+    def recv_json(self, timeout: float) -> dict[str, Any] | None
+class _WebsocketsWs
+    def __init__(self, conn: Any) -> None
+    def send_json(self, obj: dict[str, Any]) -> None
+    def recv_json(self, timeout: float) -> dict[str, Any] | None
+class FakeAgent
+    def __init__(self, client: httpx.Client, base: str='/api/v1', *, now_ms: Callable[[], int] | None=None, machine_guid: str | None=None, verify_tls: bool=True) -> None
+    @property
+    def pending_results(self) -> list[dict[str, str]]
+    @property
+    def frozen_batch(self) -> dict[str, Any] | None
+    def enroll(self, code: str, name: str) -> dict[str, Any]
+    def refresh(self) -> dict[str, Any]
+    def fetch_policy(self) -> dict[str, Any]
+    def heartbeat(self, quota_used_sec: int=0) -> dict[str, Any]
+    def sync_once(self) -> dict[str, Any]
+    def make_event(self, type: str, subject: str | None=None, duration_sec: int=0, ts: int | None=None) -> dict[str, Any]
+    def post_batch(self, batch: Mapping[str, Any]) -> httpx.Response
+    def send_events(self, events: Sequence[Mapping[str, Any]]=()) -> dict[str, Any] | None
+    def request(self, kind: str, subject: str | None=None) -> str
+    def listen_ws(self, timeout_sec: float=5.0, *, expect: int | None=None, on_open: Callable[[], None] | None=None) -> list[dict[str, Any]]
+def main(argv: Sequence[str] | None=None) -> int
+## agent/__init__.py
+## agent/core/__init__.py
+## agent/core/api.py
+_ERROR_MESSAGE_MAX = 200
+class ApiError(Exception)
+    status: int
+    code: str | None
+    message: str
+    def __init__(self, status: int, code: str | None, message: str) -> None
+class DeviceRevoked(ApiError)
+class InvalidToken(ApiError)
+class RateLimited(ApiError)
+    def __init__(self, status: int, code: str | None, message: str, retry_after_sec: int | None=None) -> None
+class BatchRejected(ApiError)
+class ServerUnavailable(Exception)
+class NotEnrolled(Exception)
+class SignatureError(Exception)
+class TokenStore(Protocol)
+    def load_tokens(self) -> Tokens | None
+    def save_tokens(self, tokens: Tokens) -> None
+@dataclass(frozen=True)
+class EnrollResult
+    device_id: str
+    child_id: str
+    server_public_key: str
+    tokens: Tokens
+    policy: dict[str, Any]
+@dataclass(frozen=True)
+class HeartbeatReply
+    latest_policy_version: int
+    commands: list[Any]
+@dataclass(frozen=True)
+class EventsReply
+    accepted: int
+    duplicate: bool
+class ApiClient
+    def __init__(self, http: httpx.Client, tokens: TokenStore, server_clock: ServerClock, now_ms: Callable[[], int], *, base_path: str='/api/v1', refresh_margin_ms: int=30000) -> None
+    def enroll(self, code: str, fingerprint_hash: str, device_name: str) -> EnrollResult
+    def refresh(self) -> Tokens
+    def heartbeat(self, *, policy_version: int, quota_used_sec: int | None, locked: bool | None, agent_version: str, command_results: Sequence[Mapping[str, str]]) -> HeartbeatReply
+    def get_policy(self) -> dict[str, Any]
+    def post_events(self, batch: Mapping[str, Any]) -> EventsReply
+    def post_request(self, kind: str, subject: str | None=None) -> str
+    def list_requests(self, status: str | None=None) -> list[dict[str, Any]]
+    def ws_url(self) -> str
+    def ws_headers(self) -> dict[str, str]
+## agent/core/clock.py
+class Clock(Protocol)
+    def wall_ms(self) -> int
+    def mono_ms(self) -> int
+class SystemClock
+    def wall_ms(self) -> int
+    def mono_ms(self) -> int
+class FakeClock
+    def __init__(self, wall_ms: int=0, mono_ms: int=0) -> None
+    def wall_ms(self) -> int
+    def mono_ms(self) -> int
+    def advance(self, ms: int) -> None
+    def set_wall(self, wall_ms: int) -> None
+    def set_mono(self, mono_ms: int) -> None
+## agent/core/clock_guard.py
+_KEY_TRUSTED = 'trusted_ms'
+_KEY_REF_WALL = 'ref_wall_ms'
+_KEY_REF_MONO = 'ref_mono_ms'
+_SNAPSHOT_KEYS = (_KEY_TRUSTED, _KEY_REF_WALL, _KEY_REF_MONO)
+@dataclass(frozen=True)
+class ClockCheck
+    trusted_ms: int
+    rolled_back: bool
+    rollback_started: bool
+    drift_ms: int
+class ClockGuard
+    def __init__(self, clock: Clock, tolerance_ms: int=5000, snapshot: dict[str, int] | None=None) -> None
+    def check(self) -> ClockCheck
+    def snapshot(self) -> dict[str, int]
+## agent/core/commands.py
+_DAY_MS = 86400000
+_APPLIED = CommandStatus.APPLIED.value
+_EXPIRED = CommandStatus.EXPIRED.value
+_STORED_STATUSES = frozenset({_APPLIED, _EXPIRED})
+_RECORD_KEYS = frozenset({'status', 'expires_at'})
+@dataclass(frozen=True)
+class HandledResult
+    outcome: Literal['ignored', 'duplicate', 'expired', 'applied']
+    command_id: str | None
+    status: Literal['applied', 'expired'] | None
+    events: tuple[PendingEvent, ...]
+    purge: bool
+_IGNORED = HandledResult(outcome='ignored', command_id=None, status=None, events=
+class CommandHandler
+    def __init__(self, public_key_b64u: str, device_id: str, handled: Mapping[str, Mapping[str, Any]] | None=None) -> None
+    def is_handled(self, command_id: str) -> bool
+    def to_dict(self) -> dict[str, dict[str, Any]]
+    def prune(self, now_ms: int) -> int
+    def handle(self, raw: object, *, trusted_ms: int, evaluator: Evaluator, tz_name: str) -> HandledResult
+## agent/core/domains.py
+MULTI_LABEL_SUFFIXES: frozenset[str] = frozenset({'com.vn', 'net.vn', 'org.vn', 'edu.vn', 'gov.vn', 'ac.vn', 
+NOISE_SUFFIXES: tuple[str, ...] = ('arpa', 'local', 'localhost', 'lan', 'windowsupdate.com', 'msftconnec
+_GOOGLE_SAFE = 'forcesafesearch.google.com'
+_BING_SAFE = 'strict.bing.com'
+_DDG_SAFE = 'safe.duckduckgo.com'
+_YOUTUBE_SAFE = 'restrictmoderate.youtube.com'
+SAFESEARCH_TARGETS: Mapping[str, str] = MappingProxyType({'google.com': _GOOGLE_SAFE, 'www.google.com': _GOOGL
+_GOOGLE_WWW_PREFIX = 'www.google.'
+_CCTLD_RE = re.compile('[a-z]{2}')
+_SECOND_LEVEL_PREFIXES = frozenset({'com', 'co'})
+def is_ip_literal(host: str) -> bool
+def registrable_domain(host: str) -> str | None
+def is_noise_host(host: str) -> bool
+def safesearch_target(host: str) -> str | None
+## agent/core/evaluator.py
+class EngineState(StrEnum)
+@dataclass(frozen=True)
+class PendingEvent
+    type: str
+    subject: str | None
+    duration_sec: int
+@dataclass(frozen=True)
+class Notice
+    kind: str
+    reason: str | None
+    value: int | None
+@dataclass(frozen=True)
+class Observation
+    trusted_ms: int
+    mono_delta_ms: int
+    idle_sec: int
+    session_active: bool
+    workstation_locked: bool
+    foreground_category: str | None
+@dataclass(frozen=True)
+class Decision
+    state: EngineState
+    lock_reason: str | None
+    limit_reason: str | None
+    effective_rem_sec: int
+    grace_rem_sec: int
+    pool_left_sec: int
+    quota_used_sec: int
+    quota_total_sec: int
+    counted_ms: int
+    group_blocked: frozenset[str]
+    events: tuple[PendingEvent, ...]
+    notices: tuple[Notice, ...]
+_MANUAL = LockReason.MANUAL.value
+_SCHEDULE = LockReason.SCHEDULE.value
+_QUOTA = LockReason.QUOTA.value
+_LOCK_REASONS = frozenset({_MANUAL, _SCHEDULE, _QUOTA})
+_LIMIT_REASONS = frozenset({_SCHEDULE, _QUOTA})
+_ALLOWED_WARN_MINUTES = frozenset({10, 5, 1})
+_DAY_KEY_RE = re.compile('\\d{4}-\\d{2}-\\d{2}')
+_STATE_KEYS = frozenset({'state', 'lock_reason', 'manual_lock', 'grace_ms_left', 'gr
+class Evaluator
+    def __init__(self, usage: UsageState) -> None
+    @property
+    def state(self) -> EngineState
+    @property
+    def manual_lock(self) -> bool
+    @property
+    def usage(self) -> UsageState
+    def set_manual_lock(self, on: bool) -> None
+    def add_time(self, command_id: str, minutes: int, now_ms: int, tz_name: str) -> Grant
+    def purge_local(self) -> None
+    def tick(self, time_rules: TimeRules, tz_name: str, obs: Observation) -> Decision
+    def to_dict(self) -> dict[str, Any]
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Evaluator
+## agent/core/identity.py
+@dataclass(frozen=True)
+class Identity
+    device_id: str
+    child_id: str
+    server_url: str
+    server_public_key: str
+    fingerprint_hash: str
+@dataclass(frozen=True)
+class Tokens
+    access_token: str
+    access_expires_at: int
+    refresh_token: str
+    refresh_expires_at: int
+## agent/core/matching.py
+HARD_EXEMPT_HOSTS: tuple[str, ...] = ()
+def normalize_host(host: str) -> str
+def host_matches(host: str, rule_domain: str, subdomains: bool=True) -> bool
+def is_exempt(host: str, always_allow: Sequence[str]) -> bool
+@dataclass(frozen=True)
+class DomainDecision
+    action: Action
+    category: Category
+    source: Literal['exempt', 'rule', 'category_default']
+    matched: str | None
+def classify_domain(policy_web: WebRules, always_allow: Sequence[str], host: str) -> DomainDecision
+@dataclass(frozen=True)
+class AppDecision
+    action: Action
+    matched_rule_id: str | None
+    matched_by: Literal['sha256', 'name', 'mode_default']
+def classify_app(apps: AppRules, exe_name: str, sha256: str | None) -> AppDecision
+## agent/core/ports.py
+class Protector(Protocol)
+    def protect(self, data: bytes) -> bytes
+    def unprotect(self, blob: bytes) -> bytes
+class NullProtector
+    def protect(self, data: bytes) -> bytes
+    def unprotect(self, blob: bytes) -> bytes
+## agent/core/server_clock.py
+class ServerClock
+    def __init__(self, clock: Clock) -> None
+    def observe(self, date_header: str | None) -> bool
+    def now_ms(self) -> int | None
+    def estimate(self, fallback_ms: int) -> int
+## agent/core/store.py
+SCHEMA_VERSION = 1
+MAX_QUEUE_ROWS = 50000
+MAX_BATCH_EVENTS = 500
+_HANDLED_RETENTION_MS = 86400000
+_IDENTITY_KEYS = ('device_id', 'child_id', 'server_url', 'server_public_key', 'fingerpr
+_TABLES = ('kv', 'policy', 'events', 'handled_commands', 'pending_results')
+_SQL_CHUNK = 500
+_SCHEMA = ('CREATE TABLE IF NOT EXISTS kv ( key TEXT PRIMARY KEY, value TEXT NOT
+class Store
+    reset_happened: bool
+    def __init__(self, path: str | os.PathLike[str]=':memory:', protector: Protector | None=None) -> None
+    @classmethod
+    def open_or_reset(cls, path: str | os.PathLike[str], protector: Protector | None=None, *, now_ms: int=0) -> 'Store'
+    def close(self) -> None
+    @contextmanager
+    def transaction(self) -> Iterator[None]
+    def get(self, key: str) -> str | None
+    def set(self, key: str, value: str) -> None
+    def delete(self, key: str) -> None
+    def get_json(self, key: str) -> Any | None
+    def set_json(self, key: str, value: Any) -> None
+    def save_enrollment(self, identity: Identity, tokens: Tokens) -> None
+    def load_identity(self) -> Identity | None
+    def clear_all(self) -> None
+    def save_tokens(self, tokens: Tokens) -> None
+    def load_tokens(self) -> Tokens | None
+    def save_policy(self, raw: Mapping[str, Any]) -> None
+    def load_policy(self, public_key_b64u: str) -> tuple[dict[str, Any], Policy] | None
+    def policy_version(self) -> int
+    def clear_policy(self) -> None
+    def save_engine_state(self, state: Mapping[str, Any]) -> None
+    def load_engine_state(self) -> dict[str, Any] | None
+    def save_clock_guard(self, snapshot: Mapping[str, int]) -> None
+    def load_clock_guard(self) -> dict[str, int] | None
+    def enqueue_event(self, *, ts: int, type: str, subject: str | None, duration_sec: int, policy_id: int) -> bool
+    def queue_size(self) -> int
+    def next_batch(self, limit: int=MAX_BATCH_EVENTS) -> tuple[str, list[dict[str, Any]]] | None
+    def ack_batch(self, batch_id: str) -> int
+    def drop_batch(self, batch_id: str) -> int
+    def handled_commands(self) -> dict[str, dict[str, Any]]
+    def record_handled(self, command_id: str, status: str, expires_at: int) -> None
+    def prune_handled(self, now_ms: int) -> int
+    def queue_result(self, command_id: str, status: str) -> None
+    def pending_results(self) -> list[dict[str, str]]
+    def clear_results(self, command_ids: Iterable[str]) -> None
+    def purge_local_data(self, keep_result_for: str | None=None) -> None
+    def mark_sync_ok(self, ts_ms: int) -> None
+    def last_sync_ok_at(self) -> int | None
+## agent/core/timecalc.py
+SLOT_MINUTES = 30
+SLOTS_PER_DAY = 48
+DAYS_PER_WEEK = 7
+_SLOT_MS = SLOT_MINUTES * 60 * 1000
+_LOOKAHEAD_MS = DAYS_PER_WEEK * 24 * 60 * 60 * 1000
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_ONE_MS = timedelta(milliseconds=1)
+_ALL_ALLOWED_ROW = '1' * SLOTS_PER_DAY
+def local_dt(ts_ms: int, tz_name: str) -> datetime
+def is_weekend(ts_ms: int, tz_name: str) -> bool
+def day_key(ts_ms: int, tz_name: str) -> str
+def is_slot_allowed(schedule: Sequence[str], ts_ms: int, tz_name: str) -> bool
+def daily_quota_sec(quota: DailyQuotaMin, ts_ms: int, tz_name: str) -> int
+def next_local_midnight_ms(ts_ms: int, tz_name: str) -> int
+def ms_until_schedule_block(schedule: Sequence[str], ts_ms: int, tz_name: str) -> int | None
+## agent/core/usage.py
+_CATEGORY_VALUES = frozenset((c.value for c in Category))
+_DAY_KEY_RE = re.compile('\\d{4}-\\d{2}-\\d{2}')
+_STATE_KEYS = frozenset({'day_key', 'total_ms', 'group_ms', 'grants'})
+_GRANT_KEYS = frozenset({'command_id', 'ms_left', 'expires_at_ms'})
+_MIN_GRANT_MINUTES = 1
+_MAX_GRANT_MINUTES = 120
+@dataclass
+class Grant
+    command_id: str
+    ms_left: int
+    expires_at_ms: int
+@dataclass
+class UsageState
+    day_key: str
+    total_ms: int
+    group_ms: dict[str, int]
+    grants: list[Grant]
+    def total_sec(self) -> int
+    def group_sec(self, category: str | Category | None) -> int
+    def pool_left_sec(self, now_ms: int) -> int
+    def drop_expired_grants(self, now_ms: int) -> None
+    def roll_day(self, day_key: str, now_ms: int) -> bool
+    def add_grant(self, command_id: str, minutes: int, now_ms: int, tz_name: str) -> Grant
+    def count(self, delta_ms: int, *, base_blocked: bool, category: str | Category | None, now_ms: int) -> int
+    def to_dict(self) -> dict[str, Any]
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> UsageState
