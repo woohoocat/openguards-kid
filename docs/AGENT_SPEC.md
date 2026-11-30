@@ -151,3 +151,11 @@ A1a clock, clock_guard (done) | A1b timecalc, matching (done) | A1c domains.py +
 - kv key timezone: the timezone of the last accepted policy; used by commands (add_time) while no policy is held (after purge).
 - The Evaluator emits the locked event (on entering LOCKED and whenever lock_reason changes, including manual); command handling never emits locked itself.
 - Releasing a manual lock while a limit is exhausted goes straight to LOCKED(limit) without grace.
+
+## 16. Amendments (v1.3)
+
+- Revocation: HTTP 401 device_revoked (from any call, including /token/refresh after CONTRACT 7f) = stop enforcing and collecting, restore DNS, tray notice. HTTP 401 invalid_token from /token/refresh (refresh token expired after 30 days offline, or unknown) = keep enforcing the last policy, show not connected and "needs pairing again"; the agent never disables itself because of it. HTTP 429 on /enroll = back off.
+- ServerClock: every HTTP response with a Date header sets server_ms and mono_at; server_now_ms = server_ms + (mono_now - mono_at). CommandHandler.handle receives server_now_ms as trusted_ms when known (command expiry), otherwise ClockGuard time. Policy expiry display uses the same value.
+- Every event is validated with Event.model_validate BEFORE it enters the queue; an invalid event is dropped and logged. A frozen batch rejected with 409 or 422 is dropped and logged (as FakeAgent).
+- Boot check: sha256 of the current MachineGuid must equal the stored fingerprint, else the agent behaves as not enrolled.
+- The server re-issues the policy automatically (CONTRACT 7f); the agent needs no change.

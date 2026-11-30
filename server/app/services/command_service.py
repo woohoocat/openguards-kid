@@ -151,7 +151,7 @@ def apply_results(
 
     Only commands of THIS device in pending/delivered state are updated;
     unknown ids, other devices' commands and terminal commands are ignored.
-    ``applied`` also sets ``applied_at``._OUS
+    ``applied`` also sets ``applied_at``.
     """
     for result in results:
         row = session.get(CommandRow, result.command_id)

@@ -1,4 +1,4 @@
-# OpenGuard Kids — CONTRACT v1.5 (single source of truth)
+# OpenGuard Kids — CONTRACT v1.6 (single source of truth)
 
 Changes only via the commander: bump version, list affected files.
 
@@ -165,6 +165,12 @@ ts:int, device_id:uuid, child_id:uuid, type:EventType, subject:str|null, duratio
 ## 7e. Amendments (v1.5)
 
 - App match (§3 "sha256 first, then name"), clarified: a rule matches by sha256 when the file hash equals rule.sha256, otherwise by name. EXCEPTION: a name match is ignored for a rule whose action is allow when rule.sha256 is set and the observed file hash is known and different (blocks an impostor reusing an allowed name). Block rules always match by name. Unknown observed hash (not computed yet) allows the name match.
+
+## 7f. Amendments (v1.6)
+
+- POST /token/refresh: a revoked refresh token or a revoked device answers 401 `device_revoked`; an unknown or expired token still answers 401 `invalid_token`.
+- Automatic policy re-issue: when the latest policy of a child has less than 7 days left, the server issues a new version with unchanged content, audit action `policy_reissued` (actor_type system), and sends policy_changed. Triggered from the heartbeat handler.
+- web.domains is always recompiled by the server: default category table plus the parent's own rules (source parent overrides the default for the same domain) on every new policy version.
 
 ## 8. HTTP/WebSocket API v1 (base /api/v1, JSON only, errors per §1)
 
