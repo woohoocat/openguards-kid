@@ -255,3 +255,17 @@ Reports and changelog endpoints are defined later (dashboard step). The child-vi
 - `policies.created_by` has no foreign key to `parents`: it holds a parent_id or the literal `system` (7S2). Type and nullability are unchanged; development databases are recreated.
 - Audit of `policy_created` / `policy_updated` (clarifies 7S1): for version 1 `old_value_json` is null and the new value holds all four parts. If no part changed, old and new are both `{}`. Parts are compared after replacing `web.domains` with `web.parent_domains`.
 - `policy_reissued` has no old or new value.
+
+## 7S7. Amendments (v1.9, server track): reports and heartbeat fields
+
+- An approved unblock_site that replaces a parent domain rule keeps that rule's position.
+- Heartbeat (7S4): every heartbeat stores `quota_used_sec`, `locked`, `agent_version` on the device row. The child-data purge sets `quota_used_sec` and `locked` to null.
+- `GET /children/{child_id}/reports/summary` [S], query `period` = `day` (default) or `week`, `date` = `YYYY-MM-DD` (default: today). Days are local days in the timezone of the latest policy. `week` = the 7 days ending on `date`. Bad value: 422 `validation_error`.
+- Response keys: `child_id`, `timezone`, `period`, `from_date`, `to_date`, `days`, `top_apps`, `top_domains`, `blocked`, `devices`.
+  - `days`: one `{date, usage_sec}` per day, oldest first, zero days included. `usage_sec` = sum of `app_stop.duration_sec` over all devices of the child, by the local day of `ts`.
+  - `top_apps`: at most 10 `{subject, duration_sec}` from app_stop in the range, largest first, ties by subject; zero totals omitted.
+  - `top_domains`: at most 10 `{subject, count}` = number of domain_query events, largest first, ties by subject.
+  - `blocked`: `{apps, domains}` = number of blocked_app and blocked_domain events.
+  - `devices`: non-revoked devices, `{device_id, device_name, last_seen_at, quota_used_sec, locked, agent_version}`; `quota_used_sec` is null unless `last_seen_at` falls on the current local day.
+- `GET /children/{child_id}/reports/requests` [S], query `limit` 1..100 (default 20), `offset` >= 0 (default 0). Response `{items, total, limit, offset}`, items shaped like the request rows of §7d, newest first.
+- Known limitations: app time is foreground time and may differ from the quota counter; domain counts are throttled to one per 60 s per domain.

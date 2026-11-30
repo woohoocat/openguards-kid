@@ -13,6 +13,7 @@ from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     ForeignKey,
     Index,
@@ -128,6 +129,10 @@ class Device(Base):
     last_seen_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     last_policy_version_seen: Mapped[int | None] = mapped_column(Integer, nullable=True)
     revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Values of the last heartbeat (CONTRACT 7S4, 7S7).
+    quota_used_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    locked: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    agent_version: Mapped[str | None] = mapped_column(String, nullable=True)
 
     # Needed for IDOR-safe queries: device -> child (-> parent).
     child: Mapped["Child"] = relationship()

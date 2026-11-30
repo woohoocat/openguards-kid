@@ -6,7 +6,7 @@ from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import Delete, delete, select
+from sqlalchemy import Delete, delete, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -83,6 +83,12 @@ async def purge_child_data(
         ),
         "commands": _delete(db, delete(CommandRow).where(CommandRow.device_id.in_(device_ids))),
     }
+
+    db.execute(
+        update(Device)
+        .where(Device.child_id == child.child_id)
+        .values(quota_used_sec=None, locked=None)
+    )
 
     write_audit(
         db,

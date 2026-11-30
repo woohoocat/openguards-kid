@@ -44,7 +44,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
     "devices": {
         "device_id", "child_id", "parent_id", "device_name", "fingerprint_hash",
         "secret_hash", "enrolled_at", "last_seen_at", "last_policy_version_seen",
-        "revoked_at",
+        "revoked_at", "quota_used_sec", "locked", "agent_version",
     },
     "pairing_codes": {"code_hash", "parent_id", "child_id", "expires_at", "used_at"},
     "refresh_tokens": {"token_hash", "device_id", "issued_at", "expires_at", "revoked_at"},

@@ -36,7 +36,10 @@ def post_heartbeat(
     now = clock.now_ms()
     device.last_seen_at = now
     device.last_policy_version_seen = body.policy_version
-    # quota_used_sec, locked and agent_version are accepted but not persisted (7c).
+    # 7S4 / 7S7: every heartbeat stores these values; the commit below persists them.
+    device.quota_used_sec = body.quota_used_sec
+    device.locked = body.locked
+    device.agent_version = body.agent_version
 
     apply_results(db, device.device_id, list(body.command_results), now)
     rows = outstanding_commands(db, device.device_id, now)  # also expires stale ones

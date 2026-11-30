@@ -141,3 +141,29 @@ Dependencies: S9 -> S10b (both touch services/policy_service.py: S9 first). D1 a
 - D5 child page "Hôm nay em đã dùng gì": usage today and by app, remaining time, what rules changed (changelog) and who set them, my requests and answers; mobile-friendly; plain Vietnamese, no jargon.
 - H2 hardening: rate limit /token/refresh and purge (reuse the login lockout), close the WS on device revoke, audit size, concurrent version insert retry, extra audit rows, threadpool for DB calls if time allows.
   Cut order if time runs out: bonus items first (TOTP, reward hours), then optional extras; never cut a mandatory item or the transparency features (child changelog, child usage page, who-set-which-rule).
+
+# HANDOFF patch (after S9, S10b)
+
+Section 3: CONTRACT is now v1.9 (amendments up to 7S7, once 7S6 and 7S7 are pasted). The spec docx stays above everything.
+
+## Append to section 4 (state)
+- S9 done: common/data/categories.csv, testdata/test_domains.csv, services/categories.py, web.domains compiled on every policy version, redacted policy audit.
+- S10b done: policy re-issue from the heartbeat, policies.created_by without FK.
+- Old tests updated; user reports pytest 100% passed (2026-11-30).
+- The student works alone (the spec describes a 3-person group).
+- Next: D1 (D1a-code, D1b-code, D1-test).
+
+## Append to section 5 (decisions)
+- 7S6: created_by may be "system"; audit stores changed parts only.
+- 7S7: report shapes; purge nulls device quota_used_sec and locked.
+- OperationalError on concurrent heartbeats is not caught; the agent retries.
+- A replaced parent domain rule keeps its position.
+- No real two-session race test (report limitation).
+
+## Replace in section 9 (backlog)
+- Done: categories loader and compile, automatic policy re-issue.
+- Mandatory by the spec, never cut: S11 AES-GCM for sensitive fields (key from env or DPAPI); S12 TLS 1.2+ and certificate pinning (with the agent track); pagination of the remaining list endpoints.
+- D2: child endpoints; PRIVACY.md section 1.3 and rows for devices.quota_used_sec, locked, agent_version.
+- D3 must include: pairing code creation, delete-all-data button, daily and weekly charts, school portal field.
+- D5: simple language and illustrations, mobile friendly.
+- Bonus only: TOTP, reward hours.
