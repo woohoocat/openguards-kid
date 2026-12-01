@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Quy tắc thời gian</h1>
+<p class="msg" role="alert" data-role="page-message" hidden></p>
+
+{% if child is none %}
+<p class="muted">Bạn chưa thêm hồ sơ trẻ nào. Hãy thêm một hồ sơ trước khi đặt quy tắc thời gian.</p>
+{% else %}
+{% if children|length > 1 %}
+<nav class="rt-children" aria-label="Chọn trẻ">
+  {% for c in children %}
+    {% if c.child_id == child.child_id %}
+    <strong aria-current="page">{{ c.display_name }}</strong>
+    {% else %}
+    <a href="/children/{{ c.child_id|urlencode }}/rules/time">{{ c.display_name }}</a>
+    {% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
+
+<p class="rt-meta">
+  Trẻ: <strong>{{ child.display_name }}</strong>
+  · Phiên bản chính sách: <strong data-role="version">{{ version }}</strong>
+  · Múi giờ: <strong>{{ timezone }}</strong>
+</p>
+<p class="muted">Giờ trong lịch tính theo múi giờ của chính sách, không theo múi giờ của máy trẻ.</p>
+
+<form class="rt-form" data-action="rules-time" novalidate
+      data-child-id="{{ child.child_id }}"
+      data-version="{{ version }}"
+      data-warn-before-min="{{ warn_before_min }}"
+      data-grace-sec="{{ grace_sec }}"
+      data-idle-timeout-sec="{{ idle_timeout_sec }}">
+
+  <fieldset class="rt-fieldset">
+    <legend>Hạn mức mỗi ngày</legend>
+    <div class="rt-fields">
+      <div class="rt-field">
+        <label for="quota_weekday">Ngày thường (phút, 0 đến 1440)</label>
+        <input type="number" id="quota_weekday" name="quota_weekday" min="0" max="1440" step="1"
+               inputmode="numeric" required value="{{ quota_weekday }}">
+      </div>
+      <div class="rt-field">
+        <label for="quota_weekend">Cuối tuần (phút, 0 đến 1440)</label>
+        <input type="number" id="quota_weekend" name="quota_weekend" min="0" max="1440" step="1"
+               inputmode="numeric" required value="{{ quota_weekend }}">
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="rt-fieldset">
+    <legend>Ngân sách theo nhóm (phút mỗi ngày)</legend>
+    <p class="muted">Để trống nghĩa là không giới hạn. Ngân sách chỉ áp dụng cho ứng dụng, không áp dụng cho trang web.</p>
+    <div class="rt-fields">
+      {% for b in budgets %}
+      <div class="rt-field">
+        <label for="budget_{{ b.category }}">{{ b.label }}</label>
+        <input type="number" id="budget_{{ b.category }}" name="budget_{{ b.category }}"
+               min="0" max="1440" step="1" inputmode="numeric"
+               data-label="{{ b.label }}"
+               value="{% if b.value is not none %}{{ b.value }}{% endif %}">
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <fieldset class="rt-fieldset">
+    <legend>Thao tác nhanh cho lịch</legend>
+    <div class="rt-fields">
+      <div class="rt-field">
+        <label for="quick_target">Áp dụng cho</label>
+        <select id="quick_target" name="quick_target">
+          <option value="all">Mọi ngày</option>
+          <option value="weekdays">Ngày thường (Thứ Hai đến Thứ Sáu)</option>
+          <option value="weekend">Cuối tuần (Thứ Bảy, Chủ nhật)</option>
+          {% for d in days %}
+          <option value="{{ d.index }}">{{ d.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="rt-field">
+        <label for="quick_from">Từ giờ</label>
+        <select id="quick_from" name="quick_from">
+          {% for r in rows %}
+          <option value="{{ r.index }}">{{ r.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="rt-field">
+        <label for="quick_to">Đến giờ</label>
+        <select id="quick_to" name="quick_to">
+          {% for r in rows %}
+          {% if r.index > 0 %}
+          <option value="{{ r.index }}">{{ r.label }}</option>
+          {% endif %}
+          {% endfor %}
+          <option value="48" selected>24:00</option>
+        </select>
+      </div>
+    </div>
+    <div class="rt-actions">
+      <button type="button" class="btn" data-quick="allow">Cho phép khoảng này</button>
+      <button type="button" class="btn" data-quick="block">Chặn khoảng này</button>
+      <button type="button" class="btn btn-quiet" data-quick="copy-monday">Chép Thứ Hai sang mọi ngày</button>
+    </div>
+  </fieldset>
+
+  <fieldset class="rt-fieldset">
+    <legend>Lịch cho phép dùng máy</legend>
+    <p class="muted">Đánh dấu ô nghĩa là được dùng máy trong nửa giờ đó. Ô bỏ trống nghĩa là bị khóa.</p>
+    <div class="rt-grid-wrap">
+      <table class="rt-grid">
+        <caption class="rt-sr">Lịch theo ngày trong tuần và từng nửa giờ</caption>
+        <thead>
+          <tr>
+            <th scope="col"><span class="rt-sr">Giờ</span></th>
+            {% for d in days %}
+            <th scope="col" title="{{ d.name }}">{{ d.short }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <th scope="row">{{ r.label }}</th>
+            {% for cell in r.cells %}
+            <td>
+              <input type="checkbox" name="slot" value="{{ cell.value }}"
+                     aria-label="{{ cell.aria }}"{% if cell.checked %} checked{% endif %}>
+            </td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </fieldset>
+
+  <p class="msg" role="alert" data-role="message" hidden></p>
+  <p class="rt-status" role="status" data-role="status" hidden></p>
+
+  <div class="rt-actions">
+    <button type="submit" class="btn rt-save">Lưu quy tắc</button>
+  </div>
+</form>
+<script src="/static/rules_time.js" defer></script>
+{% endif %}
+{% endblock %}

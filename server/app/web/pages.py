@@ -19,12 +19,15 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from common.models import Category
+
 from app import clock
 from app.deps import ApiError, get_current_parent, get_current_session, get_db
 from app.models import Parent
 from app.routers.children import list_children
 from app.services import report_service
 from app.services.ownership import get_owned_child
+from app.services.policy_service import get_latest_policy, policy_dict
 
 # pages.py -> web -> app -> server -> repo root
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
@@ -403,3 +406,113 @@ def report_partial(
     return render(
         request, "partials/report.html", context, status_code=422 if context["error"] else 200
     )
+    
+TIME_DAYS: Final[tuple[tuple[str, str], ...]] = (
+    ("Thứ Hai", "T2"),
+    ("Thứ Ba", "T3"),
+    ("Thứ Tư", "T4"),
+    ("Thứ Năm", "T5"),
+    ("Thứ Sáu", "T6"),
+    ("Thứ Bảy", "T7"),
+    ("Chủ nhật", "CN"),
+)
+SLOTS_PER_DAY: Final[int] = 48
+CATEGORY_LABELS: Final[dict[str, str]] = {
+    "education": "Học tập",
+    "entertainment": "Giải trí",
+    "social": "Mạng xã hội",
+    "games": "Trò chơi",
+    "inappropriate": "Không phù hợp",
+    "uncategorized": "Chưa phân loại",
+}
+
+
+def slot_label(index: int) -> str:
+    """'HH:MM' of the half-hour boundary ``index`` (0 -> '00:00', 48 -> '24:00')."""
+    return f"{index // 2:02d}:{index % 2 * 30:02d}"
+
+
+def build_schedule_rows(schedule: list[str]) -> list[dict[str, Any]]:
+    """48 half-hour rows, each with 7 day cells (day 0 = Monday, '1' = allowed)."""
+    rows: list[dict[str, Any]] = []
+    for index in range(SLOTS_PER_DAY):
+        label, end_label = slot_label(index), slot_label(index + 1)
+        cells: list[dict[str, Any]] = []
+        for day, (name, _short) in enumerate(TIME_DAYS):
+            line = schedule[day] if day < len(schedule) else ""
+            cells.append(
+                {
+                    "value": f"{day}-{index}",
+                    "checked": len(line) > index and line[index] == "1",
+                    "aria": f"{name} {label}–{end_label}",
+                }
+            )
+        rows.append({"index": index, "label": label, "cells": cells})
+    return rows
+
+
+def build_time_rules_context(db: Session, parent: Parent, child_id: str) -> dict[str, Any]:
+    """Context of the time rules page; ownership is checked first."""
+    owned = get_owned_child(db, parent.parent_id, child_id)
+    entries = list_children(db, parent)
+    entry = next((c for c in entries if c["child_id"] == owned.child_id), None)
+    row = get_latest_policy(db, owned.child_id)
+    if entry is None or row is None:
+        raise ApiError(404, "not_found", "Không tìm thấy chính sách của trẻ.")
+    policy = policy_dict(row)
+    rules = policy["time"]
+    budgets = rules.get("group_budget_min", {})
+    return {
+        "parent": parent,
+        "title": "Quy tắc thời gian",
+        "child": {"child_id": entry["child_id"], "display_name": entry["display_name"]},
+        "children": [
+            {"child_id": c["child_id"], "display_name": c["display_name"]} for c in entries
+        ],
+        "version": policy["version"],
+        "timezone": policy["timezone"],
+        "quota_weekday": rules["daily_quota_min"]["weekday"],
+        "quota_weekend": rules["daily_quota_min"]["weekend"],
+        "budgets": [
+            {
+                "category": c.value,
+                "label": CATEGORY_LABELS.get(c.value, c.value),
+                "value": budgets.get(c.value),
+            }
+            for c in Category
+        ],
+        "days": [
+            {"index": i, "name": name, "short": short}
+            for i, (name, short) in enumerate(TIME_DAYS)
+        ],
+        "rows": build_schedule_rows(rules["schedule"]),
+        "warn_before_min": ",".join(str(int(m)) for m in rules.get("warn_before_min", [])),
+        "grace_sec": rules["grace_sec"],
+        "idle_timeout_sec": rules["idle_timeout_sec"],
+    }
+
+
+@router.get("/rules", response_class=HTMLResponse, response_model=None)
+def rules_index(request: Request, db: DbDep) -> Response:
+    """303 to the first child's time rules; a short page when there is no child."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        return redirect_to_login()
+    children = list_children(db, parent)
+    if not children:
+        return render(
+            request,
+            "rules_time.html",
+            {"parent": parent, "title": "Quy tắc thời gian", "child": None, "children": []},
+        )
+    target = f"/children/{quote(children[0]['child_id'], safe='')}/rules/time"
+    return apply_security_headers(RedirectResponse(target, status_code=303))
+
+
+@router.get("/children/{child_id}/rules/time", response_class=HTMLResponse, response_model=None)
+def rules_time_page(child_id: str, request: Request, db: DbDep) -> Response:
+    """Time rules form: quotas, group budgets and the weekly half-hour schedule."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        return redirect_to_login()
+    return render(request, "rules_time.html", build_time_rules_context(db, parent, child_id))

@@ -1210,6 +1210,21 @@ def report_page(child_id: str, request: Request, db: DbDep, period: str | None=N
 @router.get('/partials/children/{child_id}/report', response_class=HTMLResponse, response_model=None)
 def report_partial(child_id: str, request: Request, db: DbDep, period: str | None=None, date: str | None=None) -> Response
     """Report fragment for HTMX when the period or date changes."""
+TIME_DAYS: Final[tuple[tuple[str, str], ...]] = (('Thứ Hai', 'T2'), ('Thứ Ba', 'T3'), ('Thứ Tư', 'T4'), ('Thứ Năm',...
+SLOTS_PER_DAY: Final[int] = 48
+CATEGORY_LABELS: Final[dict[str, str]] = {'education': 'Học tập', 'entertainment': 'Giải trí', 'social': 'Mạ...
+def slot_label(index: int) -> str
+    """'HH:MM' of the half-hour boundary ``index`` (0 -> '00:00', 48 -> '24:00')."""
+def build_schedule_rows(schedule: list[str]) -> list[dict[str, Any]]
+    """48 half-hour rows, each with 7 day cells (day 0 = Monday, '1' = allowed)."""
+def build_time_rules_context(db: Session, parent: Parent, child_id: str) -> dict[str, Any]
+    """Context of the time rules page; ownership is checked first."""
+@router.get('/rules', response_class=HTMLResponse, response_model=None)
+def rules_index(request: Request, db: DbDep) -> Response
+    """303 to the first child's time rules; a short page when there is no child."""
+@router.get('/children/{child_id}/rules/time', response_class=HTMLResponse, response_model=None)
+def rules_time_page(child_id: str, request: Request, db: DbDep) -> Response
+    """Time rules form: quotas, group budgets and the weekly half-hour schedule."""
 
 ## server/tools/__init__.py
 """Developer tools (not part of the server application)."""
