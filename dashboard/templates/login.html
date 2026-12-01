@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Đăng nhập</h1>
+<section class="card" aria-labelledby="login-title">
+  <h2 id="login-title">Đã có tài khoản</h2>
+  <form id="login-form" method="post" action="/login" data-action="login" novalidate>
+    <label for="login-email">Email</label>
+    <input id="login-email" name="email" type="email" autocomplete="email" required>
+    <label for="login-password">Mật khẩu</label>
+    <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+    <p class="msg" role="alert" data-role="message" hidden></p>
+    <button type="submit" class="btn">Đăng nhập</button>
+  </form>
+</section>
+
+<section class="card" aria-labelledby="register-title">
+  <h2 id="register-title">Tạo tài khoản phụ huynh</h2>
+  <form id="register-form" method="post" action="/login" data-action="register" novalidate>
+    <label for="register-email">Email</label>
+    <input id="register-email" name="email" type="email" autocomplete="email" required>
+    <label for="register-password">Mật khẩu (ít nhất 10 ký tự)</label>
+    <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+    <p class="msg" role="alert" data-role="message" hidden></p>
+    <button type="submit" class="btn">Tạo tài khoản</button>
+  </form>
+</section>
+{% endblock %}

@@ -10,6 +10,7 @@ import pkgutil
 
 from fastapi import APIRouter, FastAPI
 from fastapi.exceptions import RequestValidationError
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -24,6 +25,7 @@ from app.deps import (
     validation_error_handler,
 )
 from app.security import RateLimiter
+from app.web import pages
 
 API_PREFIX = "/api/v1"
 
@@ -57,4 +59,6 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
 
     _mount_routers(app)
+    app.include_router(pages.router)
+    app.mount("/static", StaticFiles(directory=pages.STATIC_DIR), name="static")
     return app

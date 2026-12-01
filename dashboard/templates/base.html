@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
+  <title>{% if title %}{{ title }} - {% endif %}OpenGuard Kids</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">OpenGuard Kids</a>
+    <nav class="nav" aria-label="Điều hướng chính">
+      {% if parent %}
+      <a href="/">Tổng quan</a>
+      <button type="button" class="btn btn-quiet" data-action="logout">Đăng xuất</button>
+      {% else %}
+      <a href="/login">Đăng nhập</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main class="page">
+    {% block content %}
+    <h1>Tổng quan</h1>
+    <p class="muted">Trang này đang được xây dựng.</p>
+    <p class="msg" role="alert" data-role="page-message" hidden></p>
+    {% endblock %}
+  </main>
+</body>
+</html>

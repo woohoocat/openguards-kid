@@ -1146,6 +1146,31 @@ class ConnectionManager
 def get_manager(app: FastAPI) -> ConnectionManager
     """The app's ConnectionManager, created lazily in ``app.state.ws_manager``."""
 
+## server/app/web/__init__.py
+"""Server-rendered parent dashboard pages (CONTRACT 7S9)."""
+
+## server/app/web/pages.py
+"""Dashboard pages: shared templates, session helper and security headers (CONTRACT 7S9)."""
+REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
+DASHBOARD_DIR: Final[Path] = REPO_ROOT / 'dashboard'
+TEMPLATES_DIR: Final[Path] = DASHBOARD_DIR / 'templates'
+STATIC_DIR: Final[Path] = DASHBOARD_DIR / 'static'
+SECURITY_HEADERS: Final[dict[str, str]] = {'Content-Security-Policy': "default-src 'self'; frame-ancestors 'n...
+def apply_security_headers(response: Response) -> Response
+    """Set the 7S9 headers on ``response`` (overwriting any existing value)."""
+def current_parent_or_none(request: Request, db: Session) -> Parent | None
+    """Return the logged-in parent, or None when there is no live session."""
+def render(request: Request, template_name: str, context: dict[str, Any] | None=None, *, status_code: int=200) -> HTMLResponse
+    """Render a template and attach the security headers."""
+def redirect_to_login() -> RedirectResponse
+    """303 to /login, with the same headers as every page."""
+@router.get('/login', response_class=HTMLResponse)
+def login_page(request: Request, db: DbDep) -> HTMLResponse
+    """Login and register forms; the JS in app.js talks to the JSON API."""
+@router.get('/', response_class=HTMLResponse, response_model=None)
+def index_page(request: Request, db: DbDep) -> Response
+    """Overview placeholder (a later task replaces the body)."""
+
 ## server/tools/__init__.py
 """Developer tools (not part of the server application)."""
 

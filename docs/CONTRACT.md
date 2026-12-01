@@ -282,3 +282,14 @@ Reports and changelog endpoints are defined later (dashboard step). The child-vi
   - `/child-view/policy` → `{version, issued_at, timezone, time, apps, category_actions, safesearch, parent_domains, always_allow}` of the latest policy.
   - `/child-view/changelog`, `limit` 1..100 (default 20), `offset` >= 0 → `{items, total, limit, offset}`, newest first. Items: `{ts, actor_type, actor_label, action, ip, old, new}`; only `policy_created` and `policy_updated` of that child. `actor_label` is `Phụ huynh` or `Hệ thống`. No actor_id, no email. `ip` is null after retention.
 - Known limitation: used ticket nonces live in one process's memory; after a restart an unexpired ticket (at most 60 s) could be used again.
+
+## 7S9. Amendments (v1.11, server track): parent dashboard
+
+- Added allowed dependency: jinja2.
+- Pages are served by the same FastAPI app, without the `/api/v1` prefix. Code in `server/app/web/`, templates in `dashboard/templates/`, static files in `dashboard/static/` served at `/static`.
+- Pages are rendered by Jinja2 and use HTMX for partial updates. Writes go through the existing JSON API with the `X-CSRF-Token` header (token from GET /auth/me). No new write endpoints.
+- No third-party requests: no CDN, no external fonts or images. HTMX is a local file `dashboard/static/htmx.min.js`.
+- Every HTML response has `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`. No inline script or style.
+- A parent page without a valid session answers 303 to `/login`.
+- Pairing codes can be created in the dashboard only after the parent ticks a consent box (PRIVACY section 3, step 2).
+- Pages must be usable on a phone browser. UI text is Vietnamese.

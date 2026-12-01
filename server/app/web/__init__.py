@@ -1,0 +1,1 @@
+"""Server-rendered parent dashboard pages (CONTRACT 7S9)."""
