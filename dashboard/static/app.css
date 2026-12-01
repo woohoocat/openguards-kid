@@ -256,3 +256,19 @@ a:focus-visible, input:focus-visible, .btn:focus-visible {
 .req-actions .btn { flex: 1 1 8rem; min-height: 44px; }
 .msg-ok { color: inherit; border-color: rgba(40, 160, 80, 0.7); background: rgba(40, 160, 80, 0.15); }
 .req-card .msg[hidden], .req-section [hidden] { display: none; }
+/* Nav links wrap on narrow screens */
+.topbar { flex-wrap: wrap; }
+.nav { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; }
+
+/* Audit log */
+.audit-list { display: flex; flex-direction: column; gap: 0.75rem; }
+.audit-item { border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 8px; padding: 0.75rem; overflow-wrap: anywhere; }
+.audit-title { font-size: 1.05rem; margin: 0 0 0.25rem; }
+.audit-raw { margin: 0 0 0.5rem; }
+.audit-meta { margin: 0 0 0.5rem; }
+.audit-meta > div { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; }
+.audit-meta dt { font-weight: 600; min-width: 9rem; }
+.audit-meta dd { margin: 0; }
+.audit-values summary { cursor: pointer; padding: 0.25rem 0; }
+.audit-values pre { margin: 0.25rem 0 0.5rem; padding: 0.5rem; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 6px; font-size: 0.85rem; }
+.audit-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 1rem; }

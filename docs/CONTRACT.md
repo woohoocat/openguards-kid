@@ -293,3 +293,24 @@ Reports and changelog endpoints are defined later (dashboard step). The child-vi
 - A parent page without a valid session answers 303 to `/login`.
 - Pairing codes can be created in the dashboard only after the parent ticks a consent box (PRIVACY section 3, step 2).
 - Pages must be usable on a phone browser. UI text is Vietnamese.
+
+## 7S10. Amendments (v1.12, server track): parent audit log page
+
+- `GET /audit?page=N` (page >= 1, default 1, 50 rows per page, newest first by ts then id). Parent session only; read only.
+- A row belongs to a parent when ANY of these holds:
+  - actor_type is `parent` and actor_id is the parent_id;
+  - target_type is `parent` and target_id is the parent_id;
+  - target_type is `child` and target_id is one of the parent's children;
+  - target_type is `device` and target_id is a device of one of those children;
+  - target_type is `policy` and target_id is the policy_id (as text) of a policy of one of those children.
+- Rows with target_id `unknown` (failed login with an unknown email) belong to nobody.
+- Shown per row: time, actor type label, action, target type, IP (may be empty), old and new values.
+- Known limitation: a `device_enrolled` row disappears from the page after its revoked device is deleted by retention (the row stays in the table).
+
+## 7S11. Amendments (v1.13, server track): child pages
+
+- Pages: `GET /child` (query `period` = day or week, default day), `GET /child/rules`, `GET /child/changes?page=N`. Templates in `dashboard/templates/child/`.
+- They use ONLY the child session cookie of 7S3 (never the parent session) and are read only. The same device checks as the child endpoints apply.
+- Without a valid session (or revoked device): status 401 with a friendly HTML page that says to open the page again from the tray icon. No redirect to the parent login.
+- Same security headers and restrictions as 7S9. Child pages show no parent navigation.
+- Simple Vietnamese addressed to the child, with locally drawn illustrations (inline SVG, original, no external images).

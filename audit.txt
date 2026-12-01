@@ -1,0 +1,149 @@
+server/app/routers/auth.py:90:    write_audit(
+server/app/routers/auth.py-91-        db,
+server/app/routers/auth.py-92-        actor_type="parent",
+server/app/routers/auth.py-93-        actor_id=parent_id,
+server/app/routers/auth.py-94-        action="register",
+server/app/routers/auth.py-95-        target_type="parent",
+server/app/routers/auth.py-96-        target_id=parent_id,
+server/app/routers/auth.py-97-        ip=client_ip(request),
+server/app/routers/auth.py-98-    )
+--
+server/app/routers/auth.py:124:        write_audit(
+server/app/routers/auth.py-125-            db,
+server/app/routers/auth.py-126-            actor_type="system",
+server/app/routers/auth.py-127-            actor_id="anonymous",
+server/app/routers/auth.py-128-            action="login_failed",
+server/app/routers/auth.py-129-            target_type="parent",
+server/app/routers/auth.py-130-            target_id="unknown",
+server/app/routers/auth.py-131-            ip=ip,
+server/app/routers/auth.py-132-        )
+--
+server/app/routers/auth.py:146:        write_audit(
+server/app/routers/auth.py-147-            db,
+server/app/routers/auth.py-148-            actor_type="parent",
+server/app/routers/auth.py-149-            actor_id=parent.parent_id,
+server/app/routers/auth.py-150-            action="login_failed",
+server/app/routers/auth.py-151-            target_type="parent",
+server/app/routers/auth.py-152-            target_id=parent.parent_id,
+server/app/routers/auth.py-153-            ip=ip,
+server/app/routers/auth.py-154-            new={"locked": locked},
+--
+server/app/routers/auth.py:171:    write_audit(
+server/app/routers/auth.py-172-        db,
+server/app/routers/auth.py-173-        actor_type="parent",
+server/app/routers/auth.py-174-        actor_id=parent.parent_id,
+server/app/routers/auth.py-175-        action="login_success",
+server/app/routers/auth.py-176-        target_type="parent",
+server/app/routers/auth.py-177-        target_id=parent.parent_id,
+server/app/routers/auth.py-178-        ip=ip,
+server/app/routers/auth.py-179-    )
+--
+server/app/routers/auth.py:208:    write_audit(
+server/app/routers/auth.py-209-        db,
+server/app/routers/auth.py-210-        actor_type="parent",
+server/app/routers/auth.py-211-        actor_id=session.parent_id,
+server/app/routers/auth.py-212-        action="logout",
+server/app/routers/auth.py-213-        target_type="parent",
+server/app/routers/auth.py-214-        target_id=session.parent_id,
+server/app/routers/auth.py-215-        ip=client_ip(request),
+server/app/routers/auth.py-216-    )
+--
+server/app/routers/children.py:140:    write_audit(
+server/app/routers/children.py-141-        db,
+server/app/routers/children.py-142-        actor_type="parent",
+server/app/routers/children.py-143-        actor_id=parent.parent_id,
+server/app/routers/children.py-144-        action="consent_pairing_code_created",
+server/app/routers/children.py-145-        target_type="child",
+server/app/routers/children.py-146-        target_id=child.child_id,
+server/app/routers/children.py-147-        ip=client_ip(request),
+server/app/routers/children.py-148-        new={"expires_at": expires_at},
+--
+server/app/routers/children.py:166:        write_audit(
+server/app/routers/children.py-167-            db,
+server/app/routers/children.py-168-            actor_type="parent",
+server/app/routers/children.py-169-            actor_id=parent.parent_id,
+server/app/routers/children.py-170-            action="device_revoked",
+server/app/routers/children.py-171-            target_type="device",
+server/app/routers/children.py-172-            target_id=device.device_id,
+server/app/routers/children.py-173-            ip=client_ip(request),
+server/app/routers/children.py-174-            new={"child_id": device.child_id, "revoked_at": now},
+--
+server/app/routers/enroll.py:119:    write_audit(
+server/app/routers/enroll.py-120-        db,
+server/app/routers/enroll.py-121-        actor_type="device",
+server/app/routers/enroll.py-122-        actor_id=device_id,
+server/app/routers/enroll.py-123-        action="device_enrolled",
+server/app/routers/enroll.py-124-        target_type="device",
+server/app/routers/enroll.py-125-        target_id=device_id,
+server/app/routers/enroll.py-126-        ip=ip,
+server/app/routers/enroll.py-127-        new={"child_id": child.child_id},
+--
+server/app/routers/purge.py:61:        write_audit(
+server/app/routers/purge.py-62-            db,
+server/app/routers/purge.py-63-            actor_type="parent",
+server/app/routers/purge.py-64-            actor_id=parent.parent_id,
+server/app/routers/purge.py-65-            action="purge_denied",
+server/app/routers/purge.py-66-            target_type="child",
+server/app/routers/purge.py-67-            target_id=child.child_id,
+server/app/routers/purge.py-68-            ip=ip,
+server/app/routers/purge.py-69-        )
+--
+server/app/routers/purge.py:93:    write_audit(
+server/app/routers/purge.py-94-        db,
+server/app/routers/purge.py-95-        actor_type="parent",
+server/app/routers/purge.py-96-        actor_id=parent.parent_id,
+server/app/routers/purge.py-97-        action="child_data_purged",
+server/app/routers/purge.py-98-        target_type="child",
+server/app/routers/purge.py-99-        target_id=child.child_id,
+server/app/routers/purge.py-100-        ip=ip,
+server/app/routers/purge.py-101-        new=counts,  # row counts only, never child activity
+--
+server/app/services/audit.py:21:def write_audit(
+server/app/services/audit.py-22-    session: Session,
+server/app/services/audit.py-23-    *,
+server/app/services/audit.py-24-    actor_type: str,
+server/app/services/audit.py-25-    actor_id: str,
+server/app/services/audit.py-26-    action: str,
+server/app/services/audit.py-27-    target_type: str,
+server/app/services/audit.py-28-    target_id: str,
+server/app/services/audit.py-29-    ip: str | None = None,
+--
+server/app/services/command_service.py:89:    write_audit(
+server/app/services/command_service.py-90-        session,
+server/app/services/command_service.py-91-        actor_type="parent",
+server/app/services/command_service.py-92-        actor_id=issued_by,
+server/app/services/command_service.py-93-        action="command_issued",
+server/app/services/command_service.py-94-        target_type="command",
+server/app/services/command_service.py-95-        target_id=row.command_id,
+server/app/services/command_service.py-96-        ip=ip,
+server/app/services/command_service.py-97-        new={
+--
+server/app/services/policy_service.py:244:        write_audit(
+server/app/services/policy_service.py-245-            session,
+server/app/services/policy_service.py-246-            actor_type="system",
+server/app/services/policy_service.py-247-            actor_id="system",
+server/app/services/policy_service.py-248-            action="policy_reissued",
+server/app/services/policy_service.py-249-            target_type="policy",
+server/app/services/policy_service.py-250-            target_id=str(row.policy_id),
+server/app/services/policy_service.py-251-            ip=ip,
+server/app/services/policy_service.py-252-            old=None,
+--
+server/app/services/policy_service.py:263:    write_audit(
+server/app/services/policy_service.py-264-        session,
+server/app/services/policy_service.py-265-        actor_type="parent",
+server/app/services/policy_service.py-266-        actor_id=created_by,
+server/app/services/policy_service.py-267-        action="policy_created" if version == 1 else "policy_updated",
+server/app/services/policy_service.py-268-        target_type="policy",
+server/app/services/policy_service.py-269-        target_id=str(row.policy_id),
+server/app/services/policy_service.py-270-        ip=ip,
+server/app/services/policy_service.py-271-        old=old_value,
+--
+server/app/services/request_service.py:244:    write_audit(
+server/app/services/request_service.py-245-        session,
+server/app/services/request_service.py-246-        actor_type="parent",
+server/app/services/request_service.py-247-        actor_id=parent.parent_id,
+server/app/services/request_service.py-248-        action="request_decided",
+server/app/services/request_service.py-249-        target_type="child_request",
+server/app/services/request_service.py-250-        target_id=request_row.request_id,
+server/app/services/request_service.py-251-        ip=ip,
+server/app/services/request_service.py-252-        old={"status": RequestStatus.PENDING.value},

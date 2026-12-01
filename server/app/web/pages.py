@@ -6,6 +6,7 @@ write goes through the JSON API (see ``dashboard/static/app.js``).
 
 from __future__ import annotations
  
+import json
 import re
 from datetime import datetime, timezone, tzinfo
 from pathlib import Path
@@ -27,7 +28,7 @@ from app.deps import ApiError, get_current_parent, get_current_session, get_db
 from app.models import Parent
 from app.models.tables import Child, ChildRequest                # NEW
 from app.routers.children import list_children
-from app.services import report_service
+from app.services import audit_view, report_service
 from app.services.ownership import get_owned_child
 from app.services.policy_service import get_latest_policy, policy_dict
 from app.services.request_service import request_dict           # NEW
@@ -704,3 +705,136 @@ def requests_partial(request: Request, db: DbDep) -> Response:
     context = build_requests_context(db, parent)
     context["parent"] = parent
     return render(request, "partials/requests.html", context)
+
+AUDIT_DEFAULT_TIMEZONE: Final[str] = "Asia/Ho_Chi_Minh"
+AUDIT_TIME_FORMAT: Final[str] = "%d/%m/%Y %H:%M:%S"
+AUDIT_PAGE_CAP: Final[int] = 10**18
+AUDIT_ACTOR_LABELS: Final[dict[str, str]] = {
+    "parent": "Phụ huynh",
+    "device": "Thiết bị",
+    "system": "Hệ thống",
+}
+AUDIT_TARGET_LABELS: Final[dict[str, str]] = {
+    "parent": "Tài khoản phụ huynh",
+    "child": "Hồ sơ của trẻ",
+    "device": "Thiết bị",
+    "policy": "Chính sách",
+}
+AUDIT_ACTION_LABELS: Final[dict[str, str]] = {
+    "register": "Đăng ký tài khoản",
+    "login_success": "Đăng nhập thành công",
+    "login_failed": "Đăng nhập thất bại",
+    "logout": "Đăng xuất",
+    "consent_pairing_code_created": "Đồng ý và tạo mã ghép nối",
+    "device_enrolled": "Thiết bị được ghép nối",
+    "device_revoked": "Thu hồi thiết bị",
+    "command_issued": "Gửi lệnh tới thiết bị",
+    "request_decided": "Quyết định yêu cầu của trẻ",
+    "policy_created": "Tạo chính sách",
+    "policy_updated": "Cập nhật chính sách",
+    "policy_reissued": "Gia hạn chính sách",
+    "purge_denied": "Từ chối yêu cầu xóa dữ liệu",
+    "child_data_purged": "Đã xóa dữ liệu hoạt động của trẻ",
+}
+
+
+def parse_audit_page(raw: str | None) -> int:
+    """Positive ASCII integer -> that page; anything else -> 1 (huge values are capped)."""
+    if raw is None or not (raw.isascii() and raw.isdigit()):
+        return 1
+    digits = raw.lstrip("0")
+    if not digits:
+        return 1
+    if len(digits) > 18:
+        return AUDIT_PAGE_CAP
+    return int(digits)
+
+
+def audit_timezone(db: Session, parent: Parent) -> str:
+    """Timezone of the first child's latest policy, else Asia/Ho_Chi_Minh."""
+    children = list_children(db, parent)
+    if not children:
+        return AUDIT_DEFAULT_TIMEZONE
+    row = get_latest_policy(db, children[0]["child_id"])
+    if row is None:
+        return AUDIT_DEFAULT_TIMEZONE
+    name = policy_dict(row).get("timezone")
+    if isinstance(name, str):
+        try:
+            ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError, TypeError, OSError):
+            return AUDIT_DEFAULT_TIMEZONE
+        return name
+    return AUDIT_DEFAULT_TIMEZONE
+
+
+def format_audit_json(raw: str | None) -> str | None:
+    """Indented JSON text (ensure_ascii=False); None when the value is null/absent."""
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+    except (ValueError, RecursionError):
+        return raw
+    if value is None:
+        return None
+    return json.dumps(value, ensure_ascii=False, indent=2)
+
+
+def build_audit_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]:
+    """Display rows for the audit page (labels, local time, formatted JSON)."""
+    zone: tzinfo
+    try:
+        zone = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError, TypeError, OSError):
+        zone = timezone.utc
+    rows: list[dict[str, Any]] = []
+    for item in items:
+        try:
+            when = datetime.fromtimestamp(item["ts"] // 1000, tz=zone).strftime(
+                AUDIT_TIME_FORMAT
+            )
+        except (OverflowError, OSError, ValueError):
+            when = "—"
+        rows.append(
+            {
+                "id": item["id"],
+                "time": when,
+                "actor_label": AUDIT_ACTOR_LABELS.get(item["actor_type"], item["actor_type"]),
+                "action": item["action"],
+                "action_label": AUDIT_ACTION_LABELS.get(item["action"], item["action"]),
+                "target_label": AUDIT_TARGET_LABELS.get(item["target_type"], item["target_type"]),
+                "ip": item.get("ip") or "",
+                "old_json": format_audit_json(item.get("old_value_json")),
+                "new_json": format_audit_json(item.get("new_value_json")),
+            }
+        )
+    return rows
+
+
+@router.get("/audit", response_class=HTMLResponse, response_model=None)
+def audit_page(request: Request, db: DbDep, page: str | None = None) -> Response:
+    """Parent audit log: read only, 50 rows per page, newest first."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        return redirect_to_login()
+    data = audit_view.list_parent_audit(
+        db, parent_id=parent.parent_id, page=parse_audit_page(page)
+    )
+    tz_name = audit_timezone(db, parent)
+    current, pages = data["page"], data["pages"]
+    return render(
+        request,
+        "audit.html",
+        {
+            "parent": parent,
+            "title": "Nhật ký",
+            "items": build_audit_rows(data["items"], tz_name),
+            "total": data["total"],
+            "page": current,
+            "pages": pages,
+            "timezone": tz_name,
+            "prev_page": min(current - 1, pages) if current > 1 else None,
+            "next_page": current + 1 if current < pages else None,
+        },
+    )

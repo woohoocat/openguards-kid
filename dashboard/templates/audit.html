@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Nhật ký hoạt động</h1>
+<p class="muted">
+  Các thao tác liên quan đến tài khoản, hồ sơ trẻ và thiết bị của bạn.
+  Giờ hiển thị theo múi giờ {{ timezone }}. Tổng cộng: {{ total }} mục.
+</p>
+
+{% if items %}
+<section class="audit-list" aria-label="Danh sách nhật ký">
+  {% for item in items %}
+  <article class="audit-item" data-audit-id="{{ item.id }}">
+    <h2 class="audit-title">{{ item.action_label }}</h2>
+    <p class="audit-raw muted">Mã thao tác: <code>{{ item.action }}</code></p>
+    <dl class="audit-meta">
+      <div><dt>Thời gian</dt><dd>{{ item.time }}</dd></div>
+      <div><dt>Người thực hiện</dt><dd>{{ item.actor_label }}</dd></div>
+      <div><dt>Đối tượng</dt><dd>{{ item.target_label }}</dd></div>
+      <div><dt>Địa chỉ IP</dt><dd>{{ item.ip or "—" }}</dd></div>
+    </dl>
+    {% if item.old_json %}
+    <details class="audit-values">
+      <summary>Giá trị cũ</summary>
+      <pre>{{ item.old_json }}</pre>
+    </details>
+    {% endif %}
+    {% if item.new_json %}
+    <details class="audit-values">
+      <summary>Giá trị mới</summary>
+      <pre>{{ item.new_json }}</pre>
+    </details>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+{% else %}
+<p class="muted">Không có mục nhật ký nào ở trang này.</p>
+{% endif %}
+
+<nav class="audit-pager" aria-label="Phân trang nhật ký">
+  {% if prev_page %}
+  <a class="btn" href="/audit?page={{ prev_page }}" rel="prev">Trước</a>
+  {% endif %}
+  <span class="muted">Trang {{ page }} / {{ pages }}</span>
+  {% if next_page %}
+  <a class="btn" href="/audit?page={{ next_page }}" rel="next">Sau</a>
+  {% endif %}
+</nav>
+{% endblock %}

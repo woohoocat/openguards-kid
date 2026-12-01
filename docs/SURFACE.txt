@@ -1005,6 +1005,13 @@ class RateLimiter
 def write_audit(session: Session, *, actor_type: str, actor_id: str, action: str, target_type: str, target_id: str, ip: str | None=None, old: Any=None, new: Any=None) -> None
     """Add one AuditLog row to the session. Does NOT commit (the caller owns the transaction)."""
 
+## server/app/services/audit_view.py
+"""Parent audit-log view (CONTRACT 7S10). Read only."""
+PAGE_SIZE: Final[int] = 50
+UNKNOWN_TARGET: Final[str] = 'unknown'
+def list_parent_audit(session: Session, *, parent_id: str, page: int) -> dict[str, Any]
+    """One page of the parent's audit rows, newest first (ts desc, id desc)."""
+
 ## server/app/services/categories.py
 """Default category table and ``web.domains`` compile (CONTRACT §1, §7f, §7S1)."""
 CATEGORIES_CSV: Path = Path(str(_common_models.__file__)).resolve().parent / 'data' / 'cat...
@@ -1250,6 +1257,23 @@ def requests_page(request: Request, db: DbDep) -> Response
 @router.get('/partials/requests', response_class=HTMLResponse, response_model=None)
 def requests_partial(request: Request, db: DbDep) -> Response
     """The request list fragment, loaded by the "Làm mới" button through HTMX."""
+AUDIT_DEFAULT_TIMEZONE: Final[str] = 'Asia/Ho_Chi_Minh'
+AUDIT_TIME_FORMAT: Final[str] = '%d/%m/%Y %H:%M:%S'
+AUDIT_PAGE_CAP: Final[int] = 10 ** 18
+AUDIT_ACTOR_LABELS: Final[dict[str, str]] = {'parent': 'Phụ huynh', 'device': 'Thiết bị', 'system': 'Hệ thống'}
+AUDIT_TARGET_LABELS: Final[dict[str, str]] = {'parent': 'Tài khoản phụ huynh', 'child': 'Hồ sơ của trẻ', 'device...
+AUDIT_ACTION_LABELS: Final[dict[str, str]] = {'register': 'Đăng ký tài khoản', 'login_success': 'Đăng nhập thành...
+def parse_audit_page(raw: str | None) -> int
+    """Positive ASCII integer -> that page; anything else -> 1 (huge values are capped)."""
+def audit_timezone(db: Session, parent: Parent) -> str
+    """Timezone of the first child's latest policy, else Asia/Ho_Chi_Minh."""
+def format_audit_json(raw: str | None) -> str | None
+    """Indented JSON text (ensure_ascii=False); None when the value is null/absent."""
+def build_audit_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]
+    """Display rows for the audit page (labels, local time, formatted JSON)."""
+@router.get('/audit', response_class=HTMLResponse, response_model=None)
+def audit_page(request: Request, db: DbDep, page: str | None=None) -> Response
+    """Parent audit log: read only, 50 rows per page, newest first."""
 
 ## server/tools/__init__.py
 """Developer tools (not part of the server application)."""
