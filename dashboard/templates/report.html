@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Báo cáo</h1>
+{% if not child %}
+<p class="muted">Chưa có hồ sơ trẻ nào, nên chưa có báo cáo để xem.</p>
+<p class="msg" role="alert" data-role="page-message" hidden></p>
+{% else %}
+<nav class="rp-children" aria-label="Chọn hồ sơ trẻ">
+  {% for c in children %}
+  {% if c.child_id == child.child_id %}
+  <span class="rp-chip rp-chip-current" aria-current="page">{{ c.display_name }}</span>
+  {% else %}
+  <a class="rp-chip" href="/children/{{ c.child_id|urlencode }}/report">{{ c.display_name }}</a>
+  {% endif %}
+  {% endfor %}
+</nav>
+
+<h2>{{ child.display_name }}</h2>
+
+<form id="report-filter" class="rp-filter" method="get"
+      action="/children/{{ child.child_id|urlencode }}/report"
+      hx-get="/partials/children/{{ child.child_id|urlencode }}/report"
+      hx-target="#report-body" hx-swap="innerHTML" hx-trigger="change, submit">
+  <label class="rp-field">
+    <span>Khoảng thời gian</span>
+    <select name="period">
+      <option value="day"{% if period == "day" %} selected{% endif %}>Một ngày</option>
+      <option value="week"{% if period == "week" %} selected{% endif %}>7 ngày</option>
+    </select>
+  </label>
+  <label class="rp-field">
+    <span>Ngày (ngày cuối của khoảng)</span>
+    <input type="date" name="date" value="{{ date_value }}">
+  </label>
+  <button type="submit" class="btn">Xem</button>
+</form>
+
+<div id="report-body" aria-live="polite">
+  {% include "partials/report.html" %}
+</div>
+
+<section class="rp-section rp-purge" aria-labelledby="purge-title">
+  <h2 id="purge-title">Xóa dữ liệu</h2>
+  <button type="button" class="btn rp-danger" data-action="purge-open"
+          aria-expanded="false" aria-controls="purge-form">Xóa toàn bộ dữ liệu của con tôi</button>
+
+  <form id="purge-form" class="rp-purge-form" method="post" data-action="purge"
+        data-child-id="{{ child.child_id }}" hidden>
+    <p><strong>Sẽ bị xóa:</strong> toàn bộ sự kiện hoạt động, các yêu cầu của trẻ và các lệnh đã gửi tới thiết bị của {{ child.display_name }}.</p>
+    <p><strong>Được giữ lại:</strong> hồ sơ của trẻ, danh sách thiết bị, các quy tắc và nhật ký kiểm toán.</p>
+    <p class="muted">Thiết bị đang ngoại tuyến chỉ xóa dữ liệu trên máy nếu kết nối lại trong vòng 7 ngày.</p>
+    <label class="rp-field">
+      <span>Mật khẩu của bạn</span>
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <label class="rp-check">
+      <input type="checkbox" name="confirm" required>
+      <span>Tôi hiểu rằng việc xóa không thể hoàn tác.</span>
+    </label>
+    <div class="rp-actions">
+      <button type="submit" class="btn rp-danger">Xóa vĩnh viễn</button>
+      <button type="button" class="btn btn-quiet" data-action="purge-cancel">Hủy</button>
+    </div>
+    <p class="msg" role="alert" data-role="purge-message" hidden></p>
+    <div class="rp-result" data-role="purge-result" hidden>
+      <p><strong>Đã xóa xong.</strong></p>
+      <ul>
+        <li>Sự kiện hoạt động: <span data-count="events"></span></li>
+        <li>Lô sự kiện đã nhận: <span data-count="ingested_batches"></span></li>
+        <li>Yêu cầu của trẻ: <span data-count="child_requests"></span></li>
+        <li>Lệnh: <span data-count="commands"></span></li>
+      </ul>
+    </div>
+  </form>
+</section>
+<p class="msg" role="alert" data-role="page-message" hidden></p>
+<script src="/static/report.js" defer></script>
+{% endif %}
+{% endblock %}

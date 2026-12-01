@@ -1,0 +1,41 @@
+{# Device list of one child. Rendered inside overview.html and by GET /partials/children/{id}/devices. #}
+{% if not child.devices %}
+<p class="muted">Chưa có thiết bị nào. Hãy tạo mã ghép nối bên dưới rồi nhập mã vào ứng dụng trên máy của trẻ.</p>
+{% else %}
+<ul class="ov-devices">
+  {% for d in child.devices %}
+  <li class="ov-device{% if d.revoked %} is-revoked{% endif %}">
+    <div class="ov-device-head">
+      <span class="ov-device-name">{{ d.device_name }}</span>
+      {% if d.revoked %}
+      <span class="badge badge-off">Đã thu hồi</span>
+      {% else %}
+      {% if d.connected %}
+      <span class="badge badge-ok">Đang kết nối</span>
+      {% else %}
+      <span class="badge badge-off">Mất kết nối</span>
+      {% endif %}
+      {% if d.locked is none %}
+      <span class="badge badge-off">Chưa rõ trạng thái khóa</span>
+      {% elif d.locked %}
+      <span class="badge badge-warn">Đang khóa</span>
+      {% else %}
+      <span class="badge badge-ok">Không khóa</span>
+      {% endif %}
+      {% endif %}
+    </div>
+    {% if not d.revoked %}
+    <p class="ov-used">Đã dùng hôm nay:
+      {% if d.used_minutes is none %}<span class="muted">chưa có dữ liệu</span>{% else %}<strong>{{ d.used_minutes }} phút</strong>{% endif %}
+    </p>
+    <div class="ov-actions">
+      <button type="button" class="btn" data-action="lock" data-device-id="{{ d.device_id }}" data-device-name="{{ d.device_name }}">Khóa ngay</button>
+      <button type="button" class="btn btn-quiet" data-action="unlock" data-device-id="{{ d.device_id }}" data-device-name="{{ d.device_name }}">Mở khóa</button>
+      <button type="button" class="btn btn-quiet" data-action="add-time" data-device-id="{{ d.device_id }}" data-device-name="{{ d.device_name }}">Thêm 15 phút</button>
+      <button type="button" class="btn btn-danger" data-action="revoke" data-device-id="{{ d.device_id }}" data-device-name="{{ d.device_name }}">Thu hồi thiết bị</button>
+    </div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

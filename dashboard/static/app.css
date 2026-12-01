@@ -114,3 +114,61 @@ a:focus-visible, input:focus-visible, .btn:focus-visible {
 @media (min-width: 600px) {
   .page { padding: 24px; }
 }
+
+/* ---- Overview and privacy pages (append to dashboard/static/app.css) ---- */
+.ov-panel { margin: 0 0 1rem; padding: 1rem; border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 0.5rem; }
+.ov-panel h2 { margin-top: 0; overflow-wrap: anywhere; }
+.ov-panel ul { padding-left: 1.25rem; }
+.ov-add-child { display: flex; flex-direction: column; gap: 0.5rem; max-width: 24rem; }
+.ov-add-child input { width: 100%; min-height: 2.75rem; box-sizing: border-box; font: inherit; }
+.ov-devices { list-style: none; margin: 0; padding: 0; }
+.ov-device { padding: 0.75rem 0; border-top: 1px solid rgba(127, 127, 127, 0.3); }
+.ov-device:first-child { border-top: 0; }
+.ov-device.is-revoked { opacity: 0.7; }
+.ov-device-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.ov-device-name { font-weight: 600; overflow-wrap: anywhere; }
+.ov-used { margin: 0.5rem 0; }
+.ov-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ov-actions .btn, .ov-pair .btn, .ov-add-child .btn { min-height: 2.75rem; }
+.ov-actions .btn { flex: 1 1 8rem; }
+.badge { display: inline-block; padding: 0.125rem 0.5rem; border-radius: 999px; font-size: 0.85rem; }
+.badge-ok { background: #dcfce7; color: #14532d; }
+.badge-warn { background: #fef3c7; color: #78350f; }
+.badge-off { background: #e5e7eb; color: #374151; }
+.btn-danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.msg.msg-ok { background: #dcfce7; border-color: #86efac; color: #14532d; }
+.ov-pair { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(127, 127, 127, 0.3); }
+.ov-pair h3 { margin-top: 0; }
+.ov-consent { display: flex; align-items: flex-start; gap: 0.75rem; margin-bottom: 0.75rem; }
+.ov-consent input { flex: none; width: 1.5rem; height: 1.5rem; margin-top: 0.125rem; }
+.ov-pair-result { margin-top: 0.75rem; }
+.ov-pair-result[hidden] { display: none; }
+.ov-code { font-family: ui-monospace, Consolas, monospace; font-size: 1.75rem; letter-spacing: 0.15em; font-weight: 700; margin: 0.25rem 0; overflow-wrap: anywhere; }
+/* ---- Report page (append to dashboard/static/app.css) ---- */
+.rp-children { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem; }
+.rp-chip { display: inline-block; padding: .4rem .8rem; border: 1px solid currentColor; border-radius: 999px; text-decoration: none; }
+.rp-chip-current { font-weight: 600; background: rgba(47, 111, 237, .12); }
+.rp-filter { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; margin: 0 0 1rem; }
+.rp-field { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+.rp-field input, .rp-field select { max-width: 100%; min-height: 2.5rem; font: inherit; }
+.rp-section { margin: 1.5rem 0; }
+.rp-chart { display: block; max-width: 100%; height: auto; margin: .5rem 0; }
+.rp-axis { stroke: currentColor; stroke-width: 1; opacity: .4; }
+.rp-bar { fill: #2f6fed; }
+.rp-label { fill: currentColor; font-size: 11px; }
+.rp-table { width: 100%; border-collapse: collapse; }
+.rp-table th, .rp-table td { padding: .4rem .5rem; text-align: left; border-bottom: 1px solid rgba(128, 128, 128, .35); }
+.rp-wrap { overflow-wrap: anywhere; }
+.rp-blocked { margin: 0; padding-left: 1.2rem; }
+.rp-requests { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.rp-request { padding: .6rem .75rem; border: 1px solid rgba(128, 128, 128, .45); border-radius: .5rem; }
+.rp-request p { margin: .2rem 0; }
+.rp-status { margin-left: .5rem; padding: .1rem .5rem; border: 1px solid currentColor; border-radius: 999px; font-size: .85em; }
+.rp-purge-form { margin-top: 1rem; padding: .75rem; border: 1px solid #c0392b; border-radius: .5rem; }
+.rp-check { display: flex; gap: .5rem; align-items: flex-start; margin: .75rem 0; }
+.rp-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rp-danger { border-color: #c0392b; color: #c0392b; }
+.rp-result { margin-top: .75rem; }
+@media (max-width: 400px) {
+  .rp-filter { flex-direction: column; align-items: stretch; }
+}

@@ -5,18 +5,26 @@ write goes through the JSON API (see ``dashboard/static/app.js``).
 """
 
 from __future__ import annotations
-
+ 
+import re
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Annotated, Any, Final
-
+from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+ 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import clock
 from app.deps import ApiError, get_current_parent, get_current_session, get_db
 from app.models import Parent
+from app.routers.children import list_children
+from app.services import report_service
+from app.services.ownership import get_owned_child
 
 # pages.py -> web -> app -> server -> repo root
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
@@ -33,11 +41,13 @@ SECURITY_HEADERS: Final[dict[str, str]] = {
     "X-Content-Type-Options": "nosniff",
 }
 
+CONNECTED_WINDOW_MS: Final[int] = 180_000
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 router = APIRouter(include_in_schema=False)
 
 DbDep = Annotated[Session, Depends(get_db)]
+
 
 
 def apply_security_headers(response: Response) -> Response:
@@ -77,6 +87,43 @@ def redirect_to_login() -> RedirectResponse:
     apply_security_headers(response)
     return response
 
+def build_child_view(db: Session, child: dict[str, Any], now: int) -> dict[str, Any]:
+    """Merge one ``list_children`` entry with today's per-device status.
+
+    Only the child's own data is read: ``child`` comes from the caller's
+    ``list_children`` and the summary is built for that same child id.
+    """
+    summary = report_service.build_summary(
+        db, child_id=child["child_id"], period="day", date=None, now_ms=now
+    )
+    status_by_device = {d["device_id"]: d for d in summary["devices"]}
+    devices: list[dict[str, Any]] = []
+    for device in child["devices"]:
+        revoked = bool(device.get("revoked"))
+        # The summary lists non-revoked devices only.
+        status = {} if revoked else status_by_device.get(device["device_id"], {})
+        last_seen = device.get("last_seen_at")
+        quota_sec = status.get("quota_used_sec")
+        devices.append(
+            {
+                "device_id": device["device_id"],
+                "device_name": device["device_name"],
+                "revoked": revoked,
+                "connected": (
+                    not revoked
+                    and last_seen is not None
+                    and now - last_seen <= CONNECTED_WINDOW_MS
+                ),
+                "locked": status.get("locked"),
+                "used_minutes": None if quota_sec is None else quota_sec // 60,
+            }
+        )
+    devices.sort(key=lambda d: d["revoked"])  # stable: revoked devices last
+    return {
+        "child_id": child["child_id"],
+        "display_name": child["display_name"],
+        "devices": devices,
+    }
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, db: DbDep) -> HTMLResponse:
@@ -85,10 +132,274 @@ def login_page(request: Request, db: DbDep) -> HTMLResponse:
     return render(request, "login.html", {"parent": parent, "title": "Đăng nhập"})
 
 
+
 @router.get("/", response_class=HTMLResponse, response_model=None)
 def index_page(request: Request, db: DbDep) -> Response:
-    """Overview placeholder (a later task replaces the body)."""
+    """Overview: the parent's children with their devices."""
     parent = current_parent_or_none(request, db)
     if parent is None:
         return redirect_to_login()
-    return render(request, "base.html", {"parent": parent, "title": "Tổng quan"})
+    now = clock.now_ms()
+    children = [build_child_view(db, c, now) for c in list_children(db, parent)]
+    return render(
+        request,
+        "overview.html",
+        {"parent": parent, "title": "Tổng quan", "children": children},
+    )
+    
+@router.get(
+    "/partials/children/{child_id}/devices",
+    response_class=HTMLResponse,
+    response_model=None,
+)
+def devices_partial(child_id: str, request: Request, db: DbDep) -> Response:
+    """Device list fragment, refreshed by HTMX every 30 s."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        # HTMX never swaps a 4xx body; HX-Redirect sends the whole page to /login.
+        response = Response(status_code=401, headers={"HX-Redirect": "/login"})
+        return apply_security_headers(response)
+    owned = get_owned_child(db, parent.parent_id, child_id)
+    entry = next(
+        (c for c in list_children(db, parent) if c["child_id"] == owned.child_id),
+        None,
+    )
+    if entry is None:
+        raise ApiError(404, "not_found", "Không tìm thấy hồ sơ của trẻ.")
+    child = build_child_view(db, entry, clock.now_ms())
+    return render(request, "partials/devices.html", {"parent": parent, "child": child})
+
+
+@router.get("/privacy", response_class=HTMLResponse)
+def privacy_page(request: Request, db: DbDep) -> HTMLResponse:
+    """What is collected and what is not. Public: no login needed."""
+    parent = current_parent_or_none(request, db)
+    return render(request, "privacy.html", {"parent": parent, "title": "Quyền riêng tư"})
+
+REPORT_PERIODS: Final[tuple[str, ...]] = ("day", "week")
+REPORT_REQUEST_LIMIT: Final[int] = 20
+DATE_PATTERN: Final[re.Pattern[str]] = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+INVALID_REPORT_MESSAGE: Final[str] = (
+    "Khoảng thời gian hoặc ngày không hợp lệ. "
+    "Hãy chọn một ngày hoặc 7 ngày, và nhập ngày theo dạng năm-tháng-ngày."
+)
+REQUEST_KIND_LABELS: Final[dict[str, str]] = {
+    "more_time": "Xin thêm thời gian",
+    "unblock_site": "Xin mở chặn",
+}
+REQUEST_STATUS_LABELS: Final[dict[str, str]] = {
+    "pending": "Đang chờ",
+    "approved": "Đã chấp thuận",
+    "denied": "Đã từ chối",
+}
+CHART_WIDTH: Final[int] = 320
+CHART_BASELINE: Final[int] = 140
+CHART_MAX_BAR: Final[int] = 120
+CHART_MAX_BAR_WIDTH: Final[int] = 64
+ 
+ 
+def format_duration(seconds: int | None) -> str:
+    """Vietnamese duration: 0 -> '0 phút', <60 s -> 'dưới 1 phút', else floored minutes."""
+    if not seconds or seconds <= 0:
+        return "0 phút"
+    if seconds < 60:
+        return "dưới 1 phút"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes} phút"
+    return f"{minutes // 60} giờ {minutes % 60} phút"
+ 
+ 
+templates.env.filters["duration"] = format_duration
+ 
+ 
+def format_date_vi(iso_date: str) -> str:
+    """'2026-03-07' -> '07/03/2026'."""
+    return f"{iso_date[8:10]}/{iso_date[5:7]}/{iso_date[:4]}"
+ 
+ 
+def parse_report_query(period: str | None, date: str | None) -> tuple[str, str | None] | None:
+    """Return (period, date) or None when either value is invalid."""
+    chosen = period or "day"
+    if chosen not in REPORT_PERIODS:
+        return None
+    if not date:
+        return chosen, None
+    if DATE_PATTERN.match(date) is None:
+        return None
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return chosen, date
+ 
+ 
+def build_chart(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bar geometry (integers) for the usage chart; one bar per day."""
+    count = max(len(days), 1)
+    peak = max((d["usage_sec"] for d in days), default=0)
+    slot = CHART_WIDTH // count
+    bar_width = min(slot * 6 // 10, CHART_MAX_BAR_WIDTH)
+    bars: list[dict[str, Any]] = []
+    for index, day in enumerate(days):
+        usage = day["usage_sec"]
+        height = 0 if peak <= 0 or usage <= 0 else max(2, usage * CHART_MAX_BAR // peak)
+        x = index * slot + (slot - bar_width) // 2
+        bars.append(
+            {
+                "x": x,
+                "y": CHART_BASELINE - height,
+                "width": bar_width,
+                "height": height,
+                "label_x": x + bar_width // 2,
+                "label": f"{day['date'][8:10]}/{day['date'][5:7]}",
+                "date": format_date_vi(day["date"]),
+                "usage_sec": usage,
+            }
+        )
+    return bars
+ 
+ 
+def build_request_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]:
+    """Read-only request rows with the time shown in the child's timezone."""
+    zone: tzinfo
+    try:
+        zone = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        zone = timezone.utc
+    rows: list[dict[str, Any]] = []
+    for item in items:
+        when = datetime.fromtimestamp(item["created_at"] // 1000, tz=zone)
+        rows.append(
+            {
+                "time": when.strftime("%d/%m/%Y %H:%M"),
+                "kind_label": REQUEST_KIND_LABELS.get(item["kind"], item["kind"]),
+                "subject": item.get("subject"),
+                "status_label": REQUEST_STATUS_LABELS.get(item["status"], item["status"]),
+                "response_note": item.get("response_note"),
+            }
+        )
+    return rows
+ 
+ 
+def build_report_context(
+    db: Session,
+    parent: Parent,
+    child_id: str,
+    period: str | None,
+    date: str | None,
+) -> dict[str, Any]:
+    """Context shared by the full report page and its HTMX fragment.
+ 
+    Ownership is checked first; data comes only from ``report_service``.
+    """
+    owned = get_owned_child(db, parent.parent_id, child_id)
+    entries = list_children(db, parent)
+    entry = next((c for c in entries if c["child_id"] == owned.child_id), None)
+    if entry is None:
+        raise ApiError(404, "not_found", "Không tìm thấy hồ sơ của trẻ.")
+    context: dict[str, Any] = {
+        "parent": parent,
+        "title": "Báo cáo",
+        "child": {"child_id": entry["child_id"], "display_name": entry["display_name"]},
+        "children": [
+            {"child_id": c["child_id"], "display_name": c["display_name"]} for c in entries
+        ],
+        "period": period if period in REPORT_PERIODS else "day",
+        "date_value": "",
+        "error": None,
+        "report": None,
+        "requests": [],
+    }
+    parsed = parse_report_query(period, date)
+    if parsed is None:
+        context["error"] = INVALID_REPORT_MESSAGE
+        return context
+    chosen, chosen_date = parsed
+    try:
+        summary = report_service.build_summary(
+            db,
+            child_id=owned.child_id,
+            period="week" if chosen == "week" else "day",
+            date=chosen_date,
+            now_ms=clock.now_ms(),
+        )
+    except ApiError as exc:
+        status = getattr(exc, "status", getattr(exc, "status_code", None))
+        if status != 422:
+            raise
+        context["error"] = INVALID_REPORT_MESSAGE
+        return context
+    page = report_service.list_requests_page(
+        db, child_id=owned.child_id, limit=REPORT_REQUEST_LIMIT, offset=0
+    )
+    first, last = format_date_vi(summary["from_date"]), format_date_vi(summary["to_date"])
+    context["period"] = chosen
+    context["date_value"] = summary["to_date"]
+    context["report"] = {
+        "timezone": summary["timezone"],
+        "range_label": f"Ngày {last}" if chosen == "day" else f"Từ {first} đến {last}",
+        "bars": build_chart(summary["days"]),
+        "top_apps": summary["top_apps"],
+        "top_domains": summary["top_domains"],
+        "blocked_apps": summary["blocked"]["apps"],
+        "blocked_domains": summary["blocked"]["domains"],
+    }
+    context["requests"] = build_request_rows(page["items"], summary["timezone"])
+    return context
+ 
+ 
+@router.get("/reports", response_class=HTMLResponse, response_model=None)
+def reports_index(request: Request, db: DbDep) -> Response:
+    """303 to the first child's report; a short page when there is no child."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        return redirect_to_login()
+    children = list_children(db, parent)
+    if not children:
+        return render(
+            request,
+            "report.html",
+            {"parent": parent, "title": "Báo cáo", "child": None, "children": []},
+        )
+    response = RedirectResponse(f"/children/{quote(children[0]['child_id'], safe='')}/report", status_code=303)
+    return apply_security_headers(response)
+ 
+ 
+@router.get("/children/{child_id}/report", response_class=HTMLResponse, response_model=None)
+def report_page(
+    child_id: str,
+    request: Request,
+    db: DbDep,
+    period: str | None = None,
+    date: str | None = None,
+) -> Response:
+    """Full report page; an invalid period or date answers 422 with a message."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        return redirect_to_login()
+    context = build_report_context(db, parent, child_id, period, date)
+    return render(request, "report.html", context, status_code=422 if context["error"] else 200)
+ 
+ 
+@router.get(
+    "/partials/children/{child_id}/report",
+    response_class=HTMLResponse,
+    response_model=None,
+)
+def report_partial(
+    child_id: str,
+    request: Request,
+    db: DbDep,
+    period: str | None = None,
+    date: str | None = None,
+) -> Response:
+    """Report fragment for HTMX when the period or date changes."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        response = Response(status_code=401, headers={"HX-Redirect": "/login"})
+        return apply_security_headers(response)
+    context = build_report_context(db, parent, child_id, period, date)
+    return render(
+        request, "partials/report.html", context, status_code=422 if context["error"] else 200
+    )

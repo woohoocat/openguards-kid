@@ -1156,6 +1156,7 @@ DASHBOARD_DIR: Final[Path] = REPO_ROOT / 'dashboard'
 TEMPLATES_DIR: Final[Path] = DASHBOARD_DIR / 'templates'
 STATIC_DIR: Final[Path] = DASHBOARD_DIR / 'static'
 SECURITY_HEADERS: Final[dict[str, str]] = {'Content-Security-Policy': "default-src 'self'; frame-ancestors 'n...
+CONNECTED_WINDOW_MS: Final[int] = 180000
 def apply_security_headers(response: Response) -> Response
     """Set the 7S9 headers on ``response`` (overwriting any existing value)."""
 def current_parent_or_none(request: Request, db: Session) -> Parent | None
@@ -1164,12 +1165,51 @@ def render(request: Request, template_name: str, context: dict[str, Any] | None=
     """Render a template and attach the security headers."""
 def redirect_to_login() -> RedirectResponse
     """303 to /login, with the same headers as every page."""
+def build_child_view(db: Session, child: dict[str, Any], now: int) -> dict[str, Any]
+    """Merge one ``list_children`` entry with today's per-device status."""
 @router.get('/login', response_class=HTMLResponse)
 def login_page(request: Request, db: DbDep) -> HTMLResponse
     """Login and register forms; the JS in app.js talks to the JSON API."""
 @router.get('/', response_class=HTMLResponse, response_model=None)
 def index_page(request: Request, db: DbDep) -> Response
-    """Overview placeholder (a later task replaces the body)."""
+    """Overview: the parent's children with their devices."""
+@router.get('/partials/children/{child_id}/devices', response_class=HTMLResponse, response_model=N...
+def devices_partial(child_id: str, request: Request, db: DbDep) -> Response
+    """Device list fragment, refreshed by HTMX every 30 s."""
+@router.get('/privacy', response_class=HTMLResponse)
+def privacy_page(request: Request, db: DbDep) -> HTMLResponse
+    """What is collected and what is not. Public: no login needed."""
+REPORT_PERIODS: Final[tuple[str, ...]] = ('day', 'week')
+REPORT_REQUEST_LIMIT: Final[int] = 20
+DATE_PATTERN: Final[re.Pattern[str]] = re.compile('^\\d{4}-\\d{2}-\\d{2}$')
+INVALID_REPORT_MESSAGE: Final[str] = 'Khoảng thời gian hoặc ngày không hợp lệ. Hãy chọn một ngày hoặc 7...
+REQUEST_KIND_LABELS: Final[dict[str, str]] = {'more_time': 'Xin thêm thời gian', 'unblock_site': 'Xin mở chặn'}
+REQUEST_STATUS_LABELS: Final[dict[str, str]] = {'pending': 'Đang chờ', 'approved': 'Đã chấp thuận', 'denied': 'Đã...
+CHART_WIDTH: Final[int] = 320
+CHART_BASELINE: Final[int] = 140
+CHART_MAX_BAR: Final[int] = 120
+CHART_MAX_BAR_WIDTH: Final[int] = 64
+def format_duration(seconds: int | None) -> str
+    """Vietnamese duration: 0 -> '0 phút', <60 s -> 'dưới 1 phút', else floored minutes."""
+def format_date_vi(iso_date: str) -> str
+    """'2026-03-07' -> '07/03/2026'."""
+def parse_report_query(period: str | None, date: str | None) -> tuple[str, str | None] | None
+    """Return (period, date) or None when either value is invalid."""
+def build_chart(days: list[dict[str, Any]]) -> list[dict[str, Any]]
+    """Bar geometry (integers) for the usage chart; one bar per day."""
+def build_request_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]
+    """Read-only request rows with the time shown in the child's timezone."""
+def build_report_context(db: Session, parent: Parent, child_id: str, period: str | None, date: str | None) -> dict[str, Any]
+    """Context shared by the full report page and its HTMX fragment."""
+@router.get('/reports', response_class=HTMLResponse, response_model=None)
+def reports_index(request: Request, db: DbDep) -> Response
+    """303 to the first child's report; a short page when there is no child."""
+@router.get('/children/{child_id}/report', response_class=HTMLResponse, response_model=None)
+def report_page(child_id: str, request: Request, db: DbDep, period: str | None=None, date: str | None=None) -> Response
+    """Full report page; an invalid period or date answers 422 with a message."""
+@router.get('/partials/children/{child_id}/report', response_class=HTMLResponse, response_model=None)
+def report_partial(child_id: str, request: Request, db: DbDep, period: str | None=None, date: str | None=None) -> Response
+    """Report fragment for HTMX when the period or date changes."""
 
 ## server/tools/__init__.py
 """Developer tools (not part of the server application)."""

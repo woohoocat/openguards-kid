@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Tổng quan</h1>
+<p class="msg" role="alert" data-role="page-message" hidden></p>
+<p class="muted">Dữ liệu được làm mới mỗi 30 giây. “Đã gửi lệnh” nghĩa là máy chủ đã nhận và đang chuyển lệnh; chưa chắc máy của trẻ đã thực hiện.</p>
+
+<section class="ov-panel" aria-labelledby="add-child-title">
+  <h2 id="add-child-title">Thêm trẻ</h2>
+  <form class="ov-add-child" data-action="add-child" method="post" action="/">
+    <label for="child-name">Tên của trẻ</label>
+    <input id="child-name" name="display_name" type="text" maxlength="64" autocomplete="off" required>
+    <button type="submit" class="btn">Thêm trẻ</button>
+    <p class="msg" role="alert" data-role="message" hidden></p>
+  </form>
+</section>
+
+{% if not children %}
+<p class="muted">Chưa có hồ sơ trẻ nào. Hãy thêm trẻ để bắt đầu.</p>
+{% endif %}
+
+{% for child in children %}
+<section class="ov-panel" data-child-id="{{ child.child_id }}" aria-labelledby="child-title-{{ child.child_id }}">
+  <h2 id="child-title-{{ child.child_id }}">{{ child.display_name }}</h2>
+  <p class="msg" role="status" data-role="child-message" hidden></p>
+
+  {# Only this container is swapped by HTMX. Messages and the pairing code live outside it. #}
+  <div data-role="devices" hx-get="/partials/children/{{ child.child_id }}/devices" hx-trigger="every 30s, refresh" hx-swap="innerHTML">
+    {% include "partials/devices.html" %}
+  </div>
+
+  <div class="ov-pair">
+    <h3>Ghép nối thiết bị mới</h3>
+    <label class="ov-consent">
+      <input type="checkbox" data-role="consent">
+      <span>Tôi là cha mẹ hoặc người giám hộ hợp pháp, đã đọc <a href="/privacy" target="_blank" rel="noopener noreferrer">những dữ liệu được thu thập</a> và đồng ý</span>
+    </label>
+    <button type="button" class="btn" data-action="pair" disabled>Tạo mã ghép nối</button>
+    <div class="ov-pair-result" role="status" data-role="pair-result" hidden>
+      <p>Mã ghép nối (chỉ hiển thị một lần):</p>
+      <p class="ov-code" data-role="pair-code"></p>
+      <p class="muted" data-role="pair-expiry"></p>
+    </div>
+  </div>
+</section>
+{% endfor %}
+
+<script src="/static/overview.js" defer></script>
+{% endblock %}

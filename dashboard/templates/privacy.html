@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Quyền riêng tư và dữ liệu được thu thập</h1>
+<p class="msg" role="alert" data-role="page-message" hidden></p>
+
+<section class="ov-panel">
+  <h2>Dữ liệu được thu thập</h2>
+  <ul>
+    <li>Hoạt động trên máy của trẻ: tên ứng dụng, tên miền (chỉ tên miền cấp hai), thời lượng, thời điểm, và các sự kiện khóa máy và yêu cầu của trẻ.</li>
+    <li>Thiết bị: tên thiết bị, mã định danh thiết bị đã được băm, lần kết nối gần nhất, thời gian đã dùng hôm nay và trạng thái khóa.</li>
+    <li>Tài khoản cha mẹ: email và mã băm của mật khẩu.</li>
+    <li>Địa chỉ IP của các thao tác do cha mẹ thực hiện (lưu 90 ngày).</li>
+  </ul>
+</section>
+
+<section class="ov-panel">
+  <h2>Dữ liệu không bao giờ được thu thập</h2>
+  <ul>
+    <li>Địa chỉ URL đầy đủ.</li>
+    <li>Tiêu đề cửa sổ.</li>
+    <li>Nội dung gõ phím.</li>
+    <li>Ảnh chụp màn hình.</li>
+    <li>Nội dung tin nhắn hoặc tài liệu.</li>
+  </ul>
+</section>
+
+<section class="ov-panel">
+  <h2>Thời gian lưu giữ và quyền của bạn</h2>
+  <ul>
+    <li>Sự kiện hoạt động được xóa sau 90 ngày.</li>
+    <li>Nhật ký kiểm toán được lưu 12 tháng.</li>
+    <li>Cha mẹ có thể xóa dữ liệu của trẻ.</li>
+  </ul>
+</section>
+
+<section class="ov-panel">
+  <h2>Quyền của trẻ</h2>
+  <p>Trẻ xem được các báo cáo giống như cha mẹ và nhật ký thay đổi quy tắc.</p>
+</section>
+
+<section class="ov-panel">
+  <h2>Bên thứ ba</h2>
+  <p>Không có dữ liệu nào được chia sẻ với bên thứ ba.</p>
+</section>
+{% endblock %}

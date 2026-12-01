@@ -1,0 +1,86 @@
+{% if error %}
+<p class="msg" role="alert">{{ error }}</p>
+{% elif report %}
+<section class="rp-section" aria-labelledby="rp-usage-title">
+  <h2 id="rp-usage-title">Thời gian sử dụng</h2>
+  <p class="muted">{{ report.range_label }} (múi giờ {{ report.timezone }})</p>
+  <svg class="rp-chart" width="320" height="170" viewBox="0 0 320 170" role="img"
+       aria-label="Biểu đồ thời gian sử dụng theo ngày">
+    <line class="rp-axis" x1="0" y1="140" x2="320" y2="140"></line>
+    {% for b in report.bars %}
+    <rect class="rp-bar" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.width }}" height="{{ b.height }}">
+      <title>{{ b.date }}: {{ b.usage_sec|duration }}</title>
+    </rect>
+    <text class="rp-label" x="{{ b.label_x }}" y="158" text-anchor="middle">{{ b.label }}</text>
+    {% endfor %}
+  </svg>
+  <table class="rp-table">
+    <thead><tr><th scope="col">Ngày</th><th scope="col">Thời gian</th></tr></thead>
+    <tbody>
+      {% for b in report.bars %}
+      <tr><td>{{ b.date }}</td><td>{{ b.usage_sec|duration }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">Thời gian theo ứng dụng là thời gian ứng dụng ở phía trước, nên có thể khác với bộ đếm giới hạn thời gian.</p>
+</section>
+
+<section class="rp-section" aria-labelledby="rp-apps-title">
+  <h2 id="rp-apps-title">Ứng dụng dùng nhiều nhất</h2>
+  {% if report.top_apps %}
+  <table class="rp-table">
+    <thead><tr><th scope="col">Ứng dụng</th><th scope="col">Thời gian</th></tr></thead>
+    <tbody>
+      {% for a in report.top_apps %}
+      <tr><td class="rp-wrap">{{ a.subject }}</td><td>{{ a.duration_sec|duration }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+
+<section class="rp-section" aria-labelledby="rp-domains-title">
+  <h2 id="rp-domains-title">Trang web truy cập nhiều nhất</h2>
+  {% if report.top_domains %}
+  <table class="rp-table">
+    <thead><tr><th scope="col">Tên miền</th><th scope="col">Lượt truy cập</th></tr></thead>
+    <tbody>
+      {% for d in report.top_domains %}
+      <tr><td class="rp-wrap">{{ d.subject }}</td><td>{{ d.count }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Chưa có dữ liệu</p>
+  {% endif %}
+  <p class="muted">Lượt truy cập là số lần được ghi nhận, tối đa một lần mỗi phút cho mỗi tên miền.</p>
+</section>
+
+<section class="rp-section" aria-labelledby="rp-blocked-title">
+  <h2 id="rp-blocked-title">Đã chặn</h2>
+  <ul class="rp-blocked">
+    <li>Ứng dụng bị chặn: <strong>{{ report.blocked_apps }}</strong> lần</li>
+    <li>Trang web bị chặn: <strong>{{ report.blocked_domains }}</strong> lần</li>
+  </ul>
+</section>
+
+<section class="rp-section" aria-labelledby="rp-requests-title">
+  <h2 id="rp-requests-title">20 yêu cầu mới nhất của trẻ</h2>
+  {% if requests %}
+  <ul class="rp-requests">
+    {% for r in requests %}
+    <li class="rp-request">
+      <p class="rp-request-head"><strong>{{ r.kind_label }}</strong> <span class="rp-status">{{ r.status_label }}</span></p>
+      <p class="muted">{{ r.time }}</p>
+      <p class="rp-wrap">Nội dung: {{ r.subject or "—" }}</p>
+      <p class="rp-wrap">Phản hồi: {{ r.response_note or "—" }}</p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+{% endif %}
