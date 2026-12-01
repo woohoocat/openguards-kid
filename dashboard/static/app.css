@@ -216,3 +216,43 @@ a:focus-visible, input:focus-visible, .btn:focus-visible {
   .rw input[type="text"], .rw select, .rw textarea { max-width: 100%; }
   .rw-table th, .rw-table td { padding: .4rem .3rem; font-size: .9rem; }
 }
+/* Child requests page */
+.req-toolbar { display: flex; justify-content: flex-end; margin: 0 0 0.75rem; }
+.req-section { margin: 1.5rem 0; }
+.req-card {
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  margin: 0 0 0.75rem;
+}
+.req-card-done { opacity: 0.9; }
+.req-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; justify-content: space-between; }
+.req-child { overflow-wrap: anywhere; }
+.req-meta { margin: 0.25rem 0; }
+.req-kind { margin: 0.25rem 0 0.5rem; }
+.req-subject, .req-note { overflow-wrap: anywhere; word-break: break-word; }
+.req-status {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+}
+.req-status-pending { background: rgba(240, 180, 0, 0.2); }
+.req-status-approved { background: rgba(40, 160, 80, 0.2); }
+.req-status-denied { background: rgba(210, 60, 60, 0.2); }
+.req-field { margin: 0.5rem 0; }
+.req-field label { display: block; margin-bottom: 0.25rem; }
+.req-field textarea, .req-field input {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  padding: 0.5rem;
+}
+.req-field textarea { resize: vertical; min-height: 3.5rem; }
+.req-minutes input { width: 6rem; }
+.req-explain { margin: 0.25rem 0; font-size: 0.9rem; }
+.req-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.req-actions .btn { flex: 1 1 8rem; min-height: 44px; }
+.msg-ok { color: inherit; border-color: rgba(40, 160, 80, 0.7); background: rgba(40, 160, 80, 0.15); }
+.req-card .msg[hidden], .req-section [hidden] { display: none; }

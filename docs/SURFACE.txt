@@ -1236,6 +1236,20 @@ def rules_web_index(request: Request, db: DbDep) -> Response
 @router.get('/children/{child_id}/rules/web', response_class=HTMLResponse, response_model=None)
 def rules_web_page(child_id: str, request: Request, db: DbDep) -> Response
     """Apps mode, app rules, category actions, parent domain rules and always-allow list."""
+REQUEST_HISTORY_LIMIT: Final[int] = 20
+DEFAULT_TIMEZONE: Final[str] = 'UTC'
+def child_timezone(db: Session, child_id: str) -> str
+    """Timezone of the child's latest policy ('UTC' if there is no policy)."""
+def build_decision_rows(db: Session, items: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]
+    """Request rows for the decision page: read-only fields plus ids and raw codes."""
+def build_requests_context(db: Session, parent: Parent) -> dict[str, Any]
+    """All pending requests and the newest decided ones of the parent's own children."""
+@router.get('/requests', response_class=HTMLResponse, response_model=None)
+def requests_page(request: Request, db: DbDep) -> Response
+    """Child requests: pending ones with decision controls, then recent decided ones."""
+@router.get('/partials/requests', response_class=HTMLResponse, response_model=None)
+def requests_partial(request: Request, db: DbDep) -> Response
+    """The request list fragment, loaded by the "Làm mới" button through HTMX."""
 
 ## server/tools/__init__.py
 """Developer tools (not part of the server application)."""

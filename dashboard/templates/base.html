@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/app.js" defer></script>
+  {% block scripts %}{% endblock %}
 </head>
 <body>
   <header class="topbar">
@@ -16,6 +17,7 @@
       {% if parent %}
       <a href="/">Tổng quan</a>
       <a href="/reports">Báo cáo</a>
+      <a href="/requests">Yêu cầu</a>
       <a href="/rules">Quy tắc</a>
       <a href="/rules/web">Ứng dụng &amp; web</a>
       <button type="button" class="btn btn-quiet" data-action="logout">Đăng xuất</button>

@@ -1,0 +1,59 @@
+{% macro request_meta(r) %}
+<div class="req-head">
+  <strong class="req-child">{{ r.child_name }}</strong>
+  <span class="req-status req-status-{{ r.status }}">{{ r.status_label }}</span>
+</div>
+<p class="req-meta muted">{{ r.time }}</p>
+<p class="req-kind">{{ r.kind_label }}{% if r.subject %}: <span class="req-subject">{{ r.subject }}</span>{% endif %}</p>
+{% endmacro %}
+
+{% if not has_children %}
+<p class="muted">Chưa có hồ sơ của trẻ nào, nên chưa có yêu cầu.</p>
+{% else %}
+<section class="req-section" aria-labelledby="req-pending-title">
+  <h2 id="req-pending-title">Đang chờ quyết định ({{ pending|length }})</h2>
+  {% if not pending %}
+  <p class="muted">Không có yêu cầu nào đang chờ.</p>
+  {% endif %}
+  {% for r in pending %}
+  <article class="req-card" data-request-id="{{ r.request_id }}" data-kind="{{ r.kind }}">
+    {{ request_meta(r) }}
+    <div class="req-field">
+      <label for="note-{{ r.request_id }}">Ghi chú gửi cho trẻ (không bắt buộc, tối đa 500 ký tự)</label>
+      <textarea id="note-{{ r.request_id }}" data-role="note" rows="2" maxlength="500"></textarea>
+    </div>
+    {% if r.kind == "more_time" %}
+    <div class="req-field req-minutes">
+      <label for="minutes-{{ r.request_id }}">Số phút thêm (1 đến 120)</label>
+      <input id="minutes-{{ r.request_id }}" data-role="minutes" type="number"
+             inputmode="numeric" min="1" max="120" step="1" value="15">
+    </div>
+    <p class="req-explain muted">Chấp thuận: gửi lệnh thêm thời gian tới thiết bị đã gửi yêu cầu. Thời gian thêm hết hiệu lực vào nửa đêm theo giờ của trẻ. Nếu thiết bị không nhận lệnh trong 10 phút, lệnh sẽ hết hạn.</p>
+    {% else %}
+    <p class="req-explain muted">Chấp thuận: thay đổi quy tắc, tạo một phiên bản chính sách mới và báo cho các thiết bị của trẻ.</p>
+    {% endif %}
+    <p class="req-explain muted">Từ chối: chỉ ghi lại quyết định, không thay đổi gì khác.</p>
+    <p class="msg" role="alert" data-role="item-message" hidden></p>
+    <div class="req-actions">
+      <button type="button" class="btn" data-decision="approved">Chấp thuận</button>
+      <button type="button" class="btn btn-quiet" data-decision="denied">Từ chối</button>
+    </div>
+  </article>
+  {% endfor %}
+</section>
+
+<section class="req-section" aria-labelledby="req-decided-title">
+  <h2 id="req-decided-title">Đã quyết định gần đây ({{ history_limit }} yêu cầu mới nhất)</h2>
+  {% if not decided %}
+  <p class="muted">Chưa có yêu cầu nào được quyết định.</p>
+  {% endif %}
+  {% for r in decided %}
+  <article class="req-card req-card-done">
+    {{ request_meta(r) }}
+    {% if r.response_note %}
+    <p class="req-note">Ghi chú: {{ r.response_note }}</p>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+{% endif %}

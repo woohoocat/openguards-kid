@@ -16,18 +16,21 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import select                                    # NEW
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from common.models import Category
+from common.models import Category, RequestStatus                # CHANGED: + RequestStatus
 
 from app import clock
 from app.deps import ApiError, get_current_parent, get_current_session, get_db
 from app.models import Parent
+from app.models.tables import Child, ChildRequest                # NEW
 from app.routers.children import list_children
 from app.services import report_service
 from app.services.ownership import get_owned_child
 from app.services.policy_service import get_latest_policy, policy_dict
+from app.services.request_service import request_dict           # NEW
 
 # pages.py -> web -> app -> server -> repo root
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
@@ -614,3 +617,90 @@ def rules_web_page(child_id: str, request: Request, db: DbDep) -> Response:
     if parent is None:
         return redirect_to_login()
     return render(request, "rules_web.html", build_web_rules_context(db, parent, child_id))
+
+REQUEST_HISTORY_LIMIT: Final[int] = 20
+DEFAULT_TIMEZONE: Final[str] = "UTC"
+
+
+def child_timezone(db: Session, child_id: str) -> str:
+    """Timezone of the child's latest policy ('UTC' if there is no policy)."""
+    row = get_latest_policy(db, child_id)
+    if row is None:
+        return DEFAULT_TIMEZONE
+    tz_name = policy_dict(row).get("timezone")
+    return tz_name if isinstance(tz_name, str) else DEFAULT_TIMEZONE
+
+
+def build_decision_rows(
+    db: Session, items: list[dict[str, Any]], names: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Request rows for the decision page: read-only fields plus ids and raw codes."""
+    zones: dict[str, str] = {}
+    rows: list[dict[str, Any]] = []
+    for item in items:
+        child_id = item["child_id"]
+        if child_id not in zones:
+            zones[child_id] = child_timezone(db, child_id)
+        row = build_request_rows([item], zones[child_id])[0]
+        row.update(
+            {
+                "request_id": item["request_id"],
+                "child_name": names.get(child_id, ""),
+                "kind": item["kind"],
+                "status": item["status"],
+            }
+        )
+        rows.append(row)
+    return rows
+
+
+def build_requests_context(db: Session, parent: Parent) -> dict[str, Any]:
+    """All pending requests and the newest decided ones of the parent's own children.
+
+    Owner-scoped: the query joins through ``children.parent_id`` (CONTRACT 7b).
+    """
+    names = {c["child_id"]: c["display_name"] for c in list_children(db, parent)}
+    owned = (
+        select(ChildRequest)
+        .join(Child, Child.child_id == ChildRequest.child_id)
+        .where(Child.parent_id == parent.parent_id)
+    )
+    newest_first = (ChildRequest.created_at.desc(), ChildRequest.request_id)
+    pending_value = RequestStatus.PENDING.value
+    pending = db.scalars(
+        owned.where(ChildRequest.status == pending_value).order_by(*newest_first)
+    ).all()
+    decided = db.scalars(
+        owned.where(ChildRequest.status != pending_value)
+        .order_by(*newest_first)
+        .limit(REQUEST_HISTORY_LIMIT)
+    ).all()
+    return {
+        "has_children": bool(names),
+        "history_limit": REQUEST_HISTORY_LIMIT,
+        "pending": build_decision_rows(db, [request_dict(r) for r in pending], names),
+        "decided": build_decision_rows(db, [request_dict(r) for r in decided], names),
+    }
+
+
+@router.get("/requests", response_class=HTMLResponse, response_model=None)
+def requests_page(request: Request, db: DbDep) -> Response:
+    """Child requests: pending ones with decision controls, then recent decided ones."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        return redirect_to_login()
+    context = build_requests_context(db, parent)
+    context.update({"parent": parent, "title": "Yêu cầu"})
+    return render(request, "requests.html", context)
+
+
+@router.get("/partials/requests", response_class=HTMLResponse, response_model=None)
+def requests_partial(request: Request, db: DbDep) -> Response:
+    """The request list fragment, loaded by the "Làm mới" button through HTMX."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        response = Response(status_code=401, headers={"HX-Redirect": "/login"})
+        return apply_security_headers(response)
+    context = build_requests_context(db, parent)
+    context["parent"] = parent
+    return render(request, "partials/requests.html", context)

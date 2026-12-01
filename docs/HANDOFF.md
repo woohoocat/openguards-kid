@@ -117,3 +117,28 @@ Step 3, agent (about weeks 3-5):
 Step 4, dashboard (about week 6): reports endpoints (daily/weekly usage, top 10 apps, top 10 domains, blocked counts, requests), Jinja2 + HTMX pages (overview, weekly schedule, apps and web, request approval, audit log), the child page "Hôm nay em đã dùng gì" with the policy changelog, mobile-friendly.
 Step 5, hardening and delivery (week 7): round-2 security items from section 9, integration checks against the acceptance criteria (60 s policy, 5 s urgent commands, offline, clock rollback), report, demo script D1, oral exam preparation.
 Cut order if time runs out: bonus items first (TOTP, reward hours), then optional extras; never cut a mandatory item or the transparency features.
+
+# HANDOFF patch (after D3)
+
+Section 3: CONTRACT is v1.11 (amendments up to 7S9).
+
+## Append to section 4 (state)
+- D1 reports and heartbeat fields, D2 child-view endpoints, D3 parent dashboard (login, overview, reports and purge, time rules, apps and web rules) done; pytest 100% and manual browser checks passed (2026-12-01).
+- Next: D4 (D4a requests, D4b audit log), D5 child page, then S11 to S14.
+- Run the dev server: OGK_ENV=dev python -m uvicorn app.main:create_app --factory --app-dir server
+
+## Append to section 5 (decisions)
+- Pages: server/app/web/pages.py, Jinja2 + HTMX, local htmx.min.js, strict CSP; writes go through the JSON API.
+- Test and code prompts fix field names and display formats in advance.
+
+## Preamble rule 8, add
+- Use `from app import clock` and `clock.now_ms()`; never import now_ms by name. (This caused failures twice.)
+
+## Append to section 8 (lessons)
+- A worker fixing a test can paste one test body into another: read the diff.
+- Opening a template file directly in the browser is not running the app.
+
+## Section 9 (backlog)
+- S11 AES-GCM (mandatory), S12 TLS and pinning (mandatory, with the agent track), S13 hardening (pagination of old lists, integer cap on heartbeat), S14 delete a child profile (PRIVACY promises it).
+- requirements.txt (include jinja2, tzdata) before submission.
+- To verify with the real agent: urgent commands under 5 s, renamed notepad.exe still blocked.

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Yêu cầu của trẻ</h1>
+<p class="muted">Các yêu cầu xin thêm thời gian hoặc xin mở chặn từ thiết bị của trẻ. Giờ hiển thị theo múi giờ trong chính sách của từng trẻ.</p>
+<div class="req-toolbar">
+  <button type="button" class="btn btn-quiet" id="requests-refresh"
+          hx-get="/partials/requests" hx-target="#requests-list" hx-swap="innerHTML">Làm mới</button>
+</div>
+<p class="msg" role="status" data-role="requests-message" hidden></p>
+<div id="requests-list">
+  {% include "partials/requests.html" %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/requests.js" defer></script>
+{% endblock %}
