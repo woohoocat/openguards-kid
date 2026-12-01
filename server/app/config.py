@@ -35,6 +35,7 @@ class Settings:
     login_rate: tuple[int, int] = (10, 60)  # (max_calls, window_sec)
     enroll_rate: tuple[int, int] = (10, 60)  # (max_calls, window_sec)
     cookie_secure: bool = True
+    public_base_url: str = "https://localhost:8000"  # CONTRACT 7S8
 
 
 def _b64u_encode(data: bytes) -> str:
@@ -75,7 +76,7 @@ def load_settings() -> Settings:
     """Build Settings from the environment.
 
     Env: OGK_DB_URL, OGK_TOKEN_SECRET (base64url), OGK_SIGNING_PRIVATE_KEY,
-    OGK_SIGNING_PUBLIC_KEY, OGK_COOKIE_SECURE, OGK_ENV.
+    OGK_SIGNING_PUBLIC_KEY, OGK_COOKIE_SECURE, OGK_PUBLIC_BASE_URL, OGK_ENV.
     With OGK_ENV=dev, missing secrets are loaded from / created in
     ``server/dev_keys.json`` (relative to the current working directory).
     Outside dev, missing secrets raise RuntimeError.
@@ -128,6 +129,9 @@ def load_settings() -> Settings:
     cookie_secure = env.get("OGK_COOKIE_SECURE")
     if cookie_secure is not None:
         kwargs["cookie_secure"] = _parse_bool(cookie_secure)
+    public_base_url = (env.get("OGK_PUBLIC_BASE_URL") or "").strip()
+    if public_base_url:
+        kwargs["public_base_url"] = public_base_url
 
     return Settings(
         token_secret=token_secret,

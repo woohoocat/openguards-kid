@@ -269,3 +269,16 @@ Reports and changelog endpoints are defined later (dashboard step). The child-vi
   - `devices`: non-revoked devices, `{device_id, device_name, last_seen_at, quota_used_sec, locked, agent_version}`; `quota_used_sec` is null unless `last_seen_at` falls on the current local day.
 - `GET /children/{child_id}/reports/requests` [S], query `limit` 1..100 (default 20), `offset` >= 0 (default 0). Response `{items, total, limit, offset}`, items shaped like the request rows of §7d, newest first.
 - Known limitations: app time is foreground time and may differ from the quota counter; domain counts are throttled to one per 60 s per domain.
+
+## 7S8. Amendments (v1.10, server track): child-view endpoints (details of 7S3)
+
+- Setting `public_base_url` (default `https://localhost:8000`, from the environment like the other settings). Ticket url = `public_base_url` (no trailing slash) + `/api/v1/child-view/open?ticket=<ticket>`.
+- Ticket and cookie are `b64u(json).b64u(HMAC-SHA256(token_secret, purpose + first_part))`. purpose is `ogk-child-ticket:` or `ogk-child-session:`, so neither can be used as the other or as an access token.
+- `GET /child-view/open?ticket=` [-]: consumes the ticket, sets `ogk_child_view` (Path=/, Max-Age 1800, HttpOnly, SameSite=Lax, Secure per `cookie_secure`), answers 303 to `/child` (served in D5) with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Bad, expired or used ticket: 401 `invalid_ticket`.
+- Child session endpoints, GET only. Missing, bad or expired cookie: 401 `invalid_session`. Revoked or deleted device: 401 `device_revoked`.
+  - `/child-view/me` → `{display_name, timezone}`
+  - `/child-view/reports/summary`: parameters and shape of 7S7, but each `devices` item holds only `device_name`, `last_seen_at`, `quota_used_sec`, `locked`.
+  - `/child-view/reports/requests`: as 7S7.
+  - `/child-view/policy` → `{version, issued_at, timezone, time, apps, category_actions, safesearch, parent_domains, always_allow}` of the latest policy.
+  - `/child-view/changelog`, `limit` 1..100 (default 20), `offset` >= 0 → `{items, total, limit, offset}`, newest first. Items: `{ts, actor_type, actor_label, action, ip, old, new}`; only `policy_created` and `policy_updated` of that child. `actor_label` is `Phụ huynh` or `Hệ thống`. No actor_id, no email. `ip` is null after retention.
+- Known limitation: used ticket nonces live in one process's memory; after a restart an unexpired ticket (at most 60 s) could be used again.
