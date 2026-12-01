@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Ứng dụng và web</h1>
+{% if not child %}
+<p class="muted">Bạn chưa có hồ sơ trẻ nào. Hãy thêm một hồ sơ trẻ trước khi đặt quy tắc.</p>
+<p class="msg" role="alert" data-role="page-message" hidden></p>
+{% else %}
+<p>Hồ sơ: <strong>{{ child.display_name }}</strong>
+  <span class="muted">(phiên bản chính sách {{ version }})</span></p>
+{% if children|length > 1 %}
+<nav class="rw-switch" aria-label="Chọn hồ sơ trẻ">
+  <span class="muted">Trẻ khác:</span>
+  {% for c in children if c.child_id != child.child_id %}
+  <a href="/children/{{ c.child_id|urlencode }}/rules/web">{{ c.display_name }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+<p class="msg" role="alert" data-role="page-message" hidden></p>
+
+<div class="rw" data-role="web-rules" data-child-id="{{ child.child_id }}" data-version="{{ version }}">
+
+  <section class="rw-section" aria-labelledby="rw-apps-h">
+    <h2 id="rw-apps-h">Ứng dụng</h2>
+    <label class="rw-field" for="apps_mode">Chế độ</label>
+    <select id="apps_mode" name="apps_mode" data-track aria-describedby="rw-mode-help">
+      <option value="blocklist"{% if apps_mode == "blocklist" %} selected{% endif %}>Danh sách chặn (blocklist)</option>
+      <option value="allowlist"{% if apps_mode == "allowlist" %} selected{% endif %}>Danh sách cho phép (allowlist)</option>
+    </select>
+    <p class="muted" id="rw-mode-help">Danh sách chặn: mọi ứng dụng chạy được, trừ những ứng dụng bị chặn trong bảng. Danh sách cho phép: chỉ ứng dụng được cho phép trong bảng mới chạy.</p>
+    <p class="rw-warn" role="note" data-role="allowlist-warning"{% if apps_mode != "allowlist" %} hidden{% endif %}>
+      Cảnh báo: ở chế độ danh sách cho phép, mọi ứng dụng không có trong bảng với hành động "Cho phép" đều bị chặn, kể cả ứng dụng cần thiết cho việc học. Hãy thêm đủ ứng dụng trước khi lưu, nếu không trẻ có thể không mở được gì.
+    </p>
+
+    <h3>Quy tắc ứng dụng</h3>
+    <div class="rw-table-wrap">
+      <table class="rw-table">
+        <thead>
+          <tr><th scope="col">Tên tệp</th><th scope="col">SHA-256</th><th scope="col">Nhóm</th><th scope="col">Hành động</th><th scope="col">Xóa</th></tr>
+        </thead>
+        <tbody data-role="app-rows">
+          <tr data-role="app-empty"{% if app_rules %} hidden{% endif %}><td colspan="5" class="muted">Chưa có quy tắc ứng dụng nào.</td></tr>
+          {% for r in app_rules %}
+          <tr data-kind="app" data-rule-id="{{ r.rule_id }}" data-name="{{ r.name }}" data-sha256="{{ r.sha256 }}" data-category="{{ r.category }}" data-action="{{ r.action }}" data-source="{{ r.source }}">
+            <td>{{ r.name }}</td>
+            <td>{% if r.sha256 %}<code title="{{ r.sha256 }}">{{ r.sha_short }}…</code>{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td>{{ r.category_label }}</td>
+            <td>{{ r.action_label }}</td>
+            <td><button type="button" class="btn btn-quiet" data-action="delete-row" aria-label="Xóa quy tắc {{ r.name }}">Xóa</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <form class="rw-add" data-action="add-app" novalidate>
+      <h3>Thêm quy tắc ứng dụng</h3>
+      <label class="rw-field" for="app_name">Tên tệp chương trình</label>
+      <input id="app_name" name="app_name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="game.exe">
+      <label class="rw-field" for="app_category">Nhóm</label>
+      <select id="app_category" name="app_category">
+        {% for c in categories %}<option value="{{ c.category }}"{% if c.category == "games" %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+      </select>
+      <label class="rw-field" for="app_action">Hành động</label>
+      <select id="app_action" name="app_action">
+        <option value="block">{{ action_labels["block"] }}</option>
+        <option value="allow">{{ action_labels["allow"] }}</option>
+      </select>
+      <label class="rw-field" for="app_sha256">Mã SHA-256 (không bắt buộc)</label>
+      <input id="app_sha256" name="app_sha256" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" placeholder="64 ký tự 0-9, a-f">
+      <p class="muted">Để lấy mã, mở PowerShell và chạy: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>. Có mã SHA-256 thì chương trình vẫn bị nhận ra dù đã đổi tên tệp.</p>
+      <p class="msg" role="alert" data-role="add-app-message" hidden></p>
+      <button type="submit" class="btn">Thêm ứng dụng</button>
+    </form>
+  </section>
+
+  <section class="rw-section" aria-labelledby="rw-web-h">
+    <h2 id="rw-web-h">Web</h2>
+    <h3>Hành động theo nhóm trang web</h3>
+    {% for c in categories %}
+    <div class="rw-row">
+      <label for="category_action_{{ c.category }}">{{ c.label }}</label>
+      <select id="category_action_{{ c.category }}" name="category_action_{{ c.category }}" data-track>
+        <option value="allow"{% if c.action == "allow" %} selected{% endif %}>{{ action_labels["allow"] }}</option>
+        <option value="block"{% if c.action == "block" %} selected{% endif %}>{{ action_labels["block"] }}</option>
+      </select>
+    </div>
+    {% endfor %}
+    <div class="rw-row">
+      <label for="safesearch">Bật tìm kiếm an toàn (SafeSearch)</label>
+      <input id="safesearch" name="safesearch" type="checkbox" data-track{% if safesearch %} checked{% endif %}>
+    </div>
+
+    <h3>Quy tắc tên miền của phụ huynh</h3>
+    <div class="rw-table-wrap">
+      <table class="rw-table">
+        <thead>
+          <tr><th scope="col">Tên miền</th><th scope="col">Nhóm</th><th scope="col">Hành động</th><th scope="col">Gồm tên miền con</th><th scope="col">Xóa</th></tr>
+        </thead>
+        <tbody data-role="domain-rows">
+          <tr data-role="domain-empty"{% if domain_rules %} hidden{% endif %}><td colspan="5" class="muted">Chưa có quy tắc tên miền nào.</td></tr>
+          {% for d in domain_rules %}
+          <tr data-kind="domain" data-domain="{{ d.domain }}" data-category="{{ d.category }}" data-action="{{ d.action }}" data-subdomains="{{ 'true' if d.subdomains else 'false' }}" data-source="parent">
+            <td>{{ d.domain }}</td>
+            <td>{{ d.category_label }}</td>
+            <td>{{ d.action_label }}</td>
+            <td>{{ 'Có' if d.subdomains else 'Không' }}</td>
+            <td><button type="button" class="btn btn-quiet" data-action="delete-row" aria-label="Xóa quy tắc {{ d.domain }}">Xóa</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <form class="rw-add" data-action="add-domain" novalidate>
+      <h3>Thêm quy tắc tên miền</h3>
+      <label class="rw-field" for="domain_name">Tên miền</label>
+      <input id="domain_name" name="domain_name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="example.com">
+      <label class="rw-field" for="domain_category">Nhóm</label>
+      <select id="domain_category" name="domain_category">
+        {% for c in categories %}<option value="{{ c.category }}"{% if c.category == "uncategorized" %} selected{% endif %}>{{ c.label }}</option>{% endfor %}
+      </select>
+      <label class="rw-field" for="domain_action">Hành động</label>
+      <select id="domain_action" name="domain_action">
+        <option value="block">{{ action_labels["block"] }}</option>
+        <option value="allow">{{ action_labels["allow"] }}</option>
+      </select>
+      <div class="rw-row">
+        <label for="domain_subdomains">Gồm cả tên miền con</label>
+        <input id="domain_subdomains" name="domain_subdomains" type="checkbox" checked>
+      </div>
+      <p class="msg" role="alert" data-role="add-domain-message" hidden></p>
+      <button type="submit" class="btn">Thêm tên miền</button>
+    </form>
+  </section>
+
+  <section class="rw-section" aria-labelledby="rw-allow-h">
+    <h2 id="rw-allow-h">Luôn cho phép</h2>
+    <label class="rw-field" for="always_allow">Cổng thông tin trường học và trang luôn cho phép</label>
+    <textarea id="always_allow" name="always_allow" rows="5" data-track autocapitalize="none" spellcheck="false" aria-describedby="rw-allow-help">{{ always_allow_text }}</textarea>
+    <p class="muted" id="rw-allow-help">Mỗi dòng một tên máy chủ, ví dụ <code>truong.example.edu.vn</code>. Tên miền con cũng được cho phép. Phụ huynh nhập cổng trường ở đây và có thể sửa bất cứ lúc nào.</p>
+    <p>Luôn được cho phép và không thể gỡ bỏ (cài sẵn trong ứng dụng trên máy của trẻ):</p>
+    <ul class="rw-fixed">
+      {% for host in always_allowed_fixed %}<li><code>{{ host }}</code></li>{% endfor %}
+    </ul>
+  </section>
+
+  <div class="rw-save">
+    <p class="msg" role="alert" data-role="save-message" hidden></p>
+    <button type="button" class="btn btn-quiet" data-action="reload-page" hidden>Tải lại trang</button>
+    <button type="button" class="btn" data-action="save-web-rules">Lưu thay đổi</button>
+    <p class="muted">Thay đổi được lưu thành một phiên bản chính sách mới.</p>
+  </div>
+</div>
+<script src="/static/rules_web.js" defer></script>
+{% endif %}
+{% endblock %}

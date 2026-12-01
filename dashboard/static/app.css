@@ -193,3 +193,26 @@ a:focus-visible, input:focus-visible, .btn:focus-visible {
 .rt-grid tbody th { width: 3rem; font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums; }
 .rt-grid input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0.125rem; }
 .rt-grid td:has(input:checked) { background: rgba(46, 160, 67, 0.2); }
+/* Apps and web rules page */
+.rw-section { margin: 1.5rem 0; }
+.rw-field { display: block; margin: .75rem 0 .25rem; font-weight: 600; }
+.rw input[type="text"], .rw select, .rw textarea { width: 100%; max-width: 32rem; box-sizing: border-box; font: inherit; padding: .5rem; }
+.rw textarea { resize: vertical; }
+.rw-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; max-width: 32rem; margin: .5rem 0; }
+.rw-row select { width: auto; min-width: 8rem; }
+.rw-row input[type="checkbox"] { width: 1.5rem; height: 1.5rem; flex: none; }
+.rw-warn { border-left: .25rem solid #b45309; background: #fffbeb; color: #78350f; padding: .75rem; margin: .75rem 0; }
+.rw-table-wrap { overflow-x: auto; margin: .5rem 0 1rem; }
+.rw-table { border-collapse: collapse; width: 100%; min-width: 20rem; }
+.rw-table th, .rw-table td { text-align: left; padding: .5rem; border-bottom: 1px solid #d4d4d8; vertical-align: middle; }
+.rw-table code { word-break: break-all; }
+.rw-add { border: 1px solid #d4d4d8; border-radius: .5rem; padding: .75rem 1rem 1rem; margin: 1rem 0; }
+.rw-fixed { margin: .25rem 0 0; padding-left: 1.25rem; }
+.rw-switch { display: flex; flex-wrap: wrap; gap: .75rem; margin: .5rem 0; }
+.rw-save { margin: 2rem 0; display: flex; flex-direction: column; gap: .75rem; align-items: flex-start; }
+.rw-save .btn { min-height: 2.75rem; }
+.msg.msg-ok { border-color: #15803d; background: #f0fdf4; color: #14532d; }
+@media (max-width: 480px) {
+  .rw input[type="text"], .rw select, .rw textarea { max-width: 100%; }
+  .rw-table th, .rw-table td { padding: .4rem .3rem; font-size: .9rem; }
+}

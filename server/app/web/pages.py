@@ -516,3 +516,101 @@ def rules_time_page(child_id: str, request: Request, db: DbDep) -> Response:
     if parent is None:
         return redirect_to_login()
     return render(request, "rules_time.html", build_time_rules_context(db, parent, child_id))
+
+
+ACTION_LABELS: Final[dict[str, str]] = {"allow": "Cho phép", "block": "Chặn"}
+ALWAYS_ALLOWED_FIXED: Final[tuple[str, ...]] = ("tongdai111.vn", "moet.gov.vn")
+SHA_SHORT_LEN: Final[int] = 8
+
+
+def build_web_rules_context(db: Session, parent: Parent, child_id: str) -> dict[str, Any]:
+    """Context of the apps-and-web rules page; ownership is checked first.
+
+    Only parent domain rows are exposed: the default category table is never rendered.
+    """
+    owned = get_owned_child(db, parent.parent_id, child_id)
+    entries = list_children(db, parent)
+    entry = next((c for c in entries if c["child_id"] == owned.child_id), None)
+    row = get_latest_policy(db, owned.child_id)
+    if entry is None or row is None:
+        raise ApiError(404, "not_found", "Không tìm thấy chính sách của trẻ.")
+    policy = policy_dict(row)
+    apps = policy["apps"]
+    web = policy["web"]
+    app_rules = [
+        {
+            "rule_id": r["rule_id"],
+            "name": r["name"],
+            "sha256": r.get("sha256") or "",
+            "sha_short": (r.get("sha256") or "")[:SHA_SHORT_LEN],
+            "category": r["category"],
+            "category_label": CATEGORY_LABELS.get(r["category"], r["category"]),
+            "action": r["action"],
+            "action_label": ACTION_LABELS.get(r["action"], r["action"]),
+            "source": r.get("source", "parent"),
+        }
+        for r in apps.get("rules", [])
+    ]
+    domain_rules = [
+        {
+            "domain": d["domain"],
+            "category": d["category"],
+            "category_label": CATEGORY_LABELS.get(d["category"], d["category"]),
+            "action": d["action"],
+            "action_label": ACTION_LABELS.get(d["action"], d["action"]),
+            "subdomains": bool(d.get("subdomains", True)),
+        }
+        for d in web.get("domains", [])
+        if d.get("source") == "parent"
+    ]
+    category_actions = web.get("category_actions", {})
+    return {
+        "parent": parent,
+        "title": "Ứng dụng và web",
+        "child": {"child_id": entry["child_id"], "display_name": entry["display_name"]},
+        "children": [
+            {"child_id": c["child_id"], "display_name": c["display_name"]} for c in entries
+        ],
+        "version": policy["version"],
+        "apps_mode": apps.get("mode", "blocklist"),
+        "app_rules": app_rules,
+        "categories": [
+            {
+                "category": c.value,
+                "label": CATEGORY_LABELS.get(c.value, c.value),
+                "action": category_actions.get(c.value, "allow"),
+            }
+            for c in Category
+        ],
+        "action_labels": ACTION_LABELS,
+        "safesearch": bool(web.get("safesearch", True)),
+        "domain_rules": domain_rules,
+        "always_allow_text": "\n".join(policy.get("always_allow", [])),
+        "always_allowed_fixed": ALWAYS_ALLOWED_FIXED,
+    }
+
+
+@router.get("/rules/web", response_class=HTMLResponse, response_model=None)
+def rules_web_index(request: Request, db: DbDep) -> Response:
+    """303 to the first child's apps-and-web rules; a short page when there is no child."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        return redirect_to_login()
+    children = list_children(db, parent)
+    if not children:
+        return render(
+            request,
+            "rules_web.html",
+            {"parent": parent, "title": "Ứng dụng và web", "child": None, "children": []},
+        )
+    target = f"/children/{quote(children[0]['child_id'], safe='')}/rules/web"
+    return apply_security_headers(RedirectResponse(target, status_code=303))
+
+
+@router.get("/children/{child_id}/rules/web", response_class=HTMLResponse, response_model=None)
+def rules_web_page(child_id: str, request: Request, db: DbDep) -> Response:
+    """Apps mode, app rules, category actions, parent domain rules and always-allow list."""
+    parent = current_parent_or_none(request, db)
+    if parent is None:
+        return redirect_to_login()
+    return render(request, "rules_web.html", build_web_rules_context(db, parent, child_id))

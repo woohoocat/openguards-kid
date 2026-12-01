@@ -1225,6 +1225,17 @@ def rules_index(request: Request, db: DbDep) -> Response
 @router.get('/children/{child_id}/rules/time', response_class=HTMLResponse, response_model=None)
 def rules_time_page(child_id: str, request: Request, db: DbDep) -> Response
     """Time rules form: quotas, group budgets and the weekly half-hour schedule."""
+ACTION_LABELS: Final[dict[str, str]] = {'allow': 'Cho phép', 'block': 'Chặn'}
+ALWAYS_ALLOWED_FIXED: Final[tuple[str, ...]] = ('tongdai111.vn', 'moet.gov.vn')
+SHA_SHORT_LEN: Final[int] = 8
+def build_web_rules_context(db: Session, parent: Parent, child_id: str) -> dict[str, Any]
+    """Context of the apps-and-web rules page; ownership is checked first."""
+@router.get('/rules/web', response_class=HTMLResponse, response_model=None)
+def rules_web_index(request: Request, db: DbDep) -> Response
+    """303 to the first child's apps-and-web rules; a short page when there is no child."""
+@router.get('/children/{child_id}/rules/web', response_class=HTMLResponse, response_model=None)
+def rules_web_page(child_id: str, request: Request, db: DbDep) -> Response
+    """Apps mode, app rules, category actions, parent domain rules and always-allow list."""
 
 ## server/tools/__init__.py
 """Developer tools (not part of the server application)."""
