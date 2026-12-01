@@ -2,6 +2,7 @@
 
 Read-only. The child session cookie ``ogk_child_view`` is the ONLY credential
 read here (never the parent cookie); the child id comes only from it.
+server/app/routers/child_view.py
 """
 
 from __future__ import annotations

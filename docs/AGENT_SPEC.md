@@ -1,5 +1,4 @@
 # OpenGuard Kids — AGENT_SPEC v1.8 (agent design, subordinate to CONTRACT v1.6)
-# OpenGuard Kids — AGENT_SPEC v1.0 (agent design, subordinate to CONTRACT v1.4)
 
 Priority: spec docx > CONTRACT.md > this file > SURFACE.txt. This file never changes a CONTRACT rule; where it adds behaviour, it says "Decision". The executable reference of the sync protocol is `server/tools/fake_agent.py`: the real agent behaves identically unless a section below says otherwise.
 

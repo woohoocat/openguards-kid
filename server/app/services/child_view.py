@@ -9,6 +9,7 @@ Read-only access for a child, opened from a one-time device ticket.
 * Used ticket nonces live in memory (``app.state``) until they expire.
 * The child id used by every session endpoint comes ONLY from the signed
   cookie. Nothing in this module writes to the database.
+  this is server/app/services/child_view.py
 """
 
 from __future__ import annotations

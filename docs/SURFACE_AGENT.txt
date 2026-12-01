@@ -1,0 +1,394 @@
+=== agent/core/api.py ===
+_ERROR_MESSAGE_MAX = 200
+class ApiError(Exception):
+    status: int
+    code: str | None
+    message: str
+    def __init__(self, status: int, code: str | None, message: str) -> None:
+class DeviceRevoked(ApiError):
+    pass
+class InvalidToken(ApiError):
+    pass
+class RateLimited(ApiError):
+    def __init__(self, status: int, code: str | None, message: str, retry_after_sec: int | None = None) -> None:
+class BatchRejected(ApiError):
+    pass
+class ServerUnavailable(Exception):
+    pass
+class NotEnrolled(Exception):
+    pass
+class SignatureError(Exception):
+    pass
+class TokenStore(Protocol):
+    def load_tokens(self) -> Tokens | None:
+    def save_tokens(self, tokens: Tokens) -> None:
+class EnrollResult:
+    device_id: str
+    child_id: str
+    server_public_key: str
+    tokens: Tokens
+    policy: dict[str, Any]
+class HeartbeatReply:
+    latest_policy_version: int
+    commands: list[Any]
+class EventsReply:
+    accepted: int
+    duplicate: bool
+class ApiClient:
+    def __init__(self, http: httpx.Client, tokens: TokenStore, server_clock: ServerClock, now_ms: Callable[[], int], *, base_path: str = '/api/v1', refresh_margin_ms: int = 30000) -> None:
+    def enroll(self, code: str, fingerprint_hash: str, device_name: str) -> EnrollResult:
+    def refresh(self) -> Tokens:
+    def heartbeat(self, *, policy_version: int, quota_used_sec: int | None, locked: bool | None, agent_version: str, command_results: Sequence[Mapping[str, str]]) -> HeartbeatReply:
+    def get_policy(self) -> dict[str, Any]:
+    def post_events(self, batch: Mapping[str, Any]) -> EventsReply:
+    def post_request(self, kind: str, subject: str | None = None) -> str:
+    def list_requests(self, status: str | None = None) -> list[dict[str, Any]]:
+    def ws_url(self) -> str:
+    def ws_headers(self) -> dict[str, str]:
+
+=== agent/core/clock.py ===
+class Clock(Protocol):
+    def wall_ms(self) -> int:
+    def mono_ms(self) -> int:
+class SystemClock:
+    def wall_ms(self) -> int:
+    def mono_ms(self) -> int:
+class FakeClock:
+    def __init__(self, wall_ms: int = 0, mono_ms: int = 0) -> None:
+    def wall_ms(self) -> int:
+    def mono_ms(self) -> int:
+    def advance(self, ms: int) -> None:
+    def set_wall(self, wall_ms: int) -> None:
+    def set_mono(self, mono_ms: int) -> None:
+
+=== agent/core/clock_guard.py ===
+_KEY_TRUSTED = 'trusted_ms'
+_KEY_REF_WALL = 'ref_wall_ms'
+_KEY_REF_MONO = 'ref_mono_ms'
+_SNAPSHOT_KEYS = (_KEY_TRUSTED, _KEY_REF_WALL, _KEY_REF_MONO)
+class ClockCheck:
+    trusted_ms: int
+    rolled_back: bool
+    rollback_started: bool
+    drift_ms: int
+class ClockGuard:
+    def __init__(self, clock: Clock, tolerance_ms: int = 5000, snapshot: dict[str, int] | None = None) -> None:
+    def check(self) -> ClockCheck:
+    def snapshot(self) -> dict[str, int]:
+
+=== agent/core/commands.py ===
+_DAY_MS = 86400000
+_APPLIED = CommandStatus.APPLIED.value
+_EXPIRED = CommandStatus.EXPIRED.value
+_STORED_STATUSES = frozenset({_APPLIED, _EXPIRED})
+_RECORD_KEYS = frozenset({'status', 'expires_at'})
+class HandledResult:
+    outcome: Literal['ignored', 'duplicate', 'expired', 'applied']
+    command_id: str | None
+    status: Literal['applied', 'expired'] | None
+    events: tuple[PendingEvent, ...]
+    purge: bool
+_IGNORED = HandledResult(outcome='ignored', command_id=None, status=None, events=(), purge=False)
+class CommandHandler:
+    def __init__(self, public_key_b64u: str, device_id: str, handled: Mapping[str, Mapping[str, Any]] | None = None) -> None:
+    def is_handled(self, command_id: str) -> bool:
+    def to_dict(self) -> dict[str, dict[str, Any]]:
+    def prune(self, now_ms: int) -> int:
+    def handle(self, raw: object, *, trusted_ms: int, evaluator: Evaluator, tz_name: str) -> HandledResult:
+
+=== agent/core/domains.py ===
+MULTI_LABEL_SUFFIXES: frozenset[str] = frozenset({'com.vn', 'net.vn', 'org.vn', 'edu.vn', 'gov.vn', 'ac.vn', 'biz.vn', 'info.vn', 'name.vn', 'pro.vn', 'health.vn', 'int.vn', 'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au', 'edu.au', 'gov.au', 'co.jp', 'co.nz', 'com.sg', 'com.cn', 'co.kr', 'com.br', 'co.in'})
+NOISE_SUFFIXES: tuple[str, ...] = ('arpa', 'local', 'localhost', 'lan', 'windowsupdate.com', 'msftconnecttest.com', 'msftncsi.com')
+_GOOGLE_SAFE = 'forcesafesearch.google.com'
+_BING_SAFE = 'strict.bing.com'
+_DDG_SAFE = 'safe.duckduckgo.com'
+_YOUTUBE_SAFE = 'restrictmoderate.youtube.com'
+SAFESEARCH_TARGETS: Mapping[str, str] = MappingProxyType({'google.com': _GOOGLE_SAFE, 'www.google.com': _GOOGLE_SAFE, 'bing.com': _BING_SAFE, 'www.bing.com': _BING_SAFE, 'duckduckgo.com': _DDG_SAFE, 'www.duckduckgo.com': _DDG_SAFE, 'youtube.com': _YOUTUBE_SAFE, 'www.youtube.com': _YOUTUBE_SAFE, 'm.youtube.com': _YOUTUBE_SAFE, 'youtubei.googleapis.com': _YOUTUBE_SAFE, 'youtube-nocookie.com': _YOUTUBE_SAFE, 'www.youtube-nocookie.com': _YOUTUBE_SAFE})
+_GOOGLE_WWW_PREFIX = 'www.google.'
+_CCTLD_RE = re.compile('[a-z]{2}')
+_SECOND_LEVEL_PREFIXES = frozenset({'com', 'co'})
+def is_ip_literal(host: str) -> bool:
+def registrable_domain(host: str) -> str | None:
+def is_noise_host(host: str) -> bool:
+def safesearch_target(host: str) -> str | None:
+
+=== agent/core/evaluator.py ===
+class EngineState(StrEnum):
+    ALLOWED = 'allowed'
+    WARNING = 'warning'
+    GRACE = 'grace'
+    LOCKED = 'locked'
+class PendingEvent:
+    type: str
+    subject: str | None
+    duration_sec: int
+class Notice:
+    kind: str
+    reason: str | None = None
+    value: int | None = None
+class Observation:
+    trusted_ms: int
+    mono_delta_ms: int
+    idle_sec: int
+    session_active: bool
+    workstation_locked: bool
+    foreground_category: str | None
+class Decision:
+    state: EngineState
+    lock_reason: str | None
+    limit_reason: str | None
+    effective_rem_sec: int
+    grace_rem_sec: int
+    pool_left_sec: int
+    quota_used_sec: int
+    quota_total_sec: int
+    counted_ms: int
+    group_blocked: frozenset[str]
+    events: tuple[PendingEvent, ...]
+    notices: tuple[Notice, ...]
+_MANUAL = LockReason.MANUAL.value
+_SCHEDULE = LockReason.SCHEDULE.value
+_QUOTA = LockReason.QUOTA.value
+_LOCK_REASONS = frozenset({_MANUAL, _SCHEDULE, _QUOTA})
+_LIMIT_REASONS = frozenset({_SCHEDULE, _QUOTA})
+_ALLOWED_WARN_MINUTES = frozenset({10, 5, 1})
+_DAY_KEY_RE = re.compile('\\d{4}-\\d{2}-\\d{2}')
+_STATE_KEYS = frozenset({'state', 'lock_reason', 'manual_lock', 'grace_ms_left', 'grace_reason', 'warned', 'usage'})
+class Evaluator:
+    def __init__(self, usage: UsageState) -> None:
+    def state(self) -> EngineState:
+    def manual_lock(self) -> bool:
+    def usage(self) -> UsageState:
+    def set_manual_lock(self, on: bool) -> None:
+    def add_time(self, command_id: str, minutes: int, now_ms: int, tz_name: str) -> Grant:
+    def purge_local(self) -> None:
+    def tick(self, time_rules: TimeRules, tz_name: str, obs: Observation) -> Decision:
+    def to_dict(self) -> dict[str, Any]:
+    def from_dict(cls, data: Mapping[str, Any]) -> Evaluator:
+
+=== agent/core/identity.py ===
+class Identity:
+    device_id: str
+    child_id: str
+    server_url: str
+    server_public_key: str
+    fingerprint_hash: str
+class Tokens:
+    access_token: str = field(repr=False)
+    access_expires_at: int
+    refresh_token: str = field(repr=False)
+    refresh_expires_at: int
+
+=== agent/core/matching.py ===
+HARD_EXEMPT_HOSTS: tuple[str, ...] = ('tongdai111.vn', 'moet.gov.vn')
+def normalize_host(host: str) -> str:
+def host_matches(host: str, rule_domain: str, subdomains: bool = True) -> bool:
+def is_exempt(host: str, always_allow: Sequence[str]) -> bool:
+class DomainDecision:
+    action: Action
+    category: Category
+    source: Literal['exempt', 'rule', 'category_default']
+    matched: str | None
+def classify_domain(policy_web: WebRules, always_allow: Sequence[str], host: str) -> DomainDecision:
+class AppDecision:
+    action: Action
+    matched_rule_id: str | None
+    matched_by: Literal['sha256', 'name', 'mode_default']
+def classify_app(apps: AppRules, exe_name: str, sha256: str | None) -> AppDecision:
+
+=== agent/core/ports.py ===
+class Protector(Protocol):
+    def protect(self, data: bytes) -> bytes:
+    def unprotect(self, blob: bytes) -> bytes:
+class NullProtector:
+    def protect(self, data: bytes) -> bytes:
+    def unprotect(self, blob: bytes) -> bytes:
+
+=== agent/core/runtime.py ===
+FLUSH_INTERVAL_MS = 10000
+MAX_TICK_DELTA_MS = 5000
+CONNECTED_WINDOW_MS = 180000
+_EPOCH_DAY = '1970-01-01'
+_DEFAULT_TZ = 'UTC'
+class Activity:
+    idle_sec: int
+    session_active: bool
+    workstation_locked: bool
+    foreground_exe: str | None
+    foreground_sha256: str | None
+class TickResult:
+    decision: Decision | None
+    notices: tuple[Notice, ...]
+class HeartbeatInfo:
+    policy_version: int
+    quota_used_sec: int
+    locked: bool
+    command_results: tuple[dict[str, str], ...]
+class Connectivity:
+    connected: bool
+    policy_stale: bool
+    needs_pairing: bool
+class Runtime:
+    def __init__(self, store: Store, clock: Clock, server_clock: ServerClock, *, fingerprint_hash: str) -> None:
+    def enrolled(self) -> bool:
+    def revoked(self) -> bool:
+    def identity(self) -> Identity | None:
+    def policy(self) -> Policy | None:
+    def policy_version(self) -> int:
+    def now_ms(self) -> int:
+    def tick(self, activity: Activity) -> TickResult:
+    def handle_command(self, raw: object) -> HandledResult:
+    def accept_policy(self, raw: object) -> PolicyOutcome:
+    def emit(self, events: Sequence[PendingEvent]) -> int:
+    def heartbeat_info(self) -> HeartbeatInfo:
+    def results_sent(self, command_ids: Iterable[str]) -> None:
+    def next_batch(self) -> tuple[str, list[dict[str, Any]]] | None:
+    def ack_batch(self, batch_id: str) -> int:
+    def drop_batch(self, batch_id: str) -> int:
+    def queue_size(self) -> int:
+    def load_tokens(self) -> Tokens | None:
+    def save_tokens(self, tokens: Tokens) -> None:
+    def mark_sync_ok(self) -> None:
+    def set_needs_pairing(self, on: bool) -> None:
+    def connectivity(self) -> Connectivity:
+    def mark_revoked(self) -> None:
+    def flush(self) -> None:
+    def record_child_ack(self, notice_version: str) -> None:
+    def child_ack(self) -> dict[str, Any] | None:
+
+=== agent/core/server_clock.py ===
+class ServerClock:
+    def __init__(self, clock: Clock) -> None:
+    def observe(self, date_header: str | None) -> bool:
+    def now_ms(self) -> int | None:
+    def estimate(self, fallback_ms: int) -> int:
+
+=== agent/core/store.py ===
+SCHEMA_VERSION = 1
+MAX_QUEUE_ROWS = 50000
+MAX_BATCH_EVENTS = 500
+_HANDLED_RETENTION_MS = 86400000
+_IDENTITY_KEYS = ('device_id', 'child_id', 'server_url', 'server_public_key', 'fingerprint_hash')
+_TABLES = ('kv', 'policy', 'events', 'handled_commands', 'pending_results')
+_SQL_CHUNK = 500
+_SCHEMA = ('CREATE TABLE IF NOT EXISTS kv ( key TEXT PRIMARY KEY, value TEXT NOT NULL)', 'CREATE TABLE IF NOT EXISTS policy ( id INTEGER PRIMARY KEY CHECK(id = 1), version INTEGER NOT NULL, body_json TEXT NOT NULL, received_at INTEGER NOT NULL)', 'CREATE TABLE IF NOT EXISTS events ( seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, type TEXT NOT NULL, subject TEXT, duration_sec INTEGER NOT NULL, policy_id INTEGER NOT NULL, batch_id TEXT)', 'CREATE INDEX IF NOT EXISTS events_batch_id ON events(batch_id)', 'CREATE TABLE IF NOT EXISTS handled_commands ( command_id TEXT PRIMARY KEY, status TEXT NOT NULL, expires_at INTEGER NOT NULL)', 'CREATE TABLE IF NOT EXISTS pending_results ( seq INTEGER PRIMARY KEY AUTOINCREMENT, command_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL)')
+class Store:
+    reset_happened: bool
+    def __init__(self, path: str | os.PathLike[str] = ':memory:', protector: Protector | None = None) -> None:
+    def open_or_reset(cls, path: str | os.PathLike[str], protector: Protector | None = None, *, now_ms: int = 0) -> 'Store':
+    def close(self) -> None:
+    def transaction(self) -> Iterator[None]:
+    def get(self, key: str) -> str | None:
+    def set(self, key: str, value: str) -> None:
+    def delete(self, key: str) -> None:
+    def get_json(self, key: str) -> Any | None:
+    def set_json(self, key: str, value: Any) -> None:
+    def save_enrollment(self, identity: Identity, tokens: Tokens) -> None:
+    def load_identity(self) -> Identity | None:
+    def clear_all(self) -> None:
+    def save_tokens(self, tokens: Tokens) -> None:
+    def load_tokens(self) -> Tokens | None:
+    def save_policy(self, raw: Mapping[str, Any]) -> None:
+    def load_policy(self, public_key_b64u: str) -> tuple[dict[str, Any], Policy] | None:
+    def policy_version(self) -> int:
+    def clear_policy(self) -> None:
+    def save_engine_state(self, state: Mapping[str, Any]) -> None:
+    def load_engine_state(self) -> dict[str, Any] | None:
+    def save_clock_guard(self, snapshot: Mapping[str, int]) -> None:
+    def load_clock_guard(self) -> dict[str, int] | None:
+    def enqueue_event(self, *, ts: int, type: str, subject: str | None, duration_sec: int, policy_id: int) -> bool:
+    def queue_size(self) -> int:
+    def next_batch(self, limit: int = MAX_BATCH_EVENTS) -> tuple[str, list[dict[str, Any]]] | None:
+    def ack_batch(self, batch_id: str) -> int:
+    def drop_batch(self, batch_id: str) -> int:
+    def handled_commands(self) -> dict[str, dict[str, Any]]:
+    def record_handled(self, command_id: str, status: str, expires_at: int) -> None:
+    def prune_handled(self, now_ms: int) -> int:
+    def queue_result(self, command_id: str, status: str) -> None:
+    def pending_results(self) -> list[dict[str, str]]:
+    def clear_results(self, command_ids: Iterable[str]) -> None:
+    def purge_local_data(self, keep_result_for: str | None = None) -> None:
+    def mark_sync_ok(self, ts_ms: int) -> None:
+    def last_sync_ok_at(self) -> int | None:
+
+=== agent/core/sync_worker.py ===
+HEARTBEAT_INTERVAL_MS = 60000
+EARLY_FLUSH_THRESHOLD = 50
+MAX_BACKOFF_MS = 60000
+POLL_INTERVAL_MS = 1000
+_INITIAL_BACKOFF_MS = 1000
+class SyncStepResult:
+    did_heartbeat: bool = False
+    did_policy_fetch: bool = False
+    events_acked: int = 0
+    events_dropped: int = 0
+    commands_handled: int = 0
+    error: str | None = None
+class SyncWorker:
+    def __init__(self, runtime: Runtime, api: ApiClient, clock: Clock, *, agent_version: str, on_revoked: Callable[[], None] | None = None, on_policy_updated: Callable[[], None] | None = None) -> None:
+    def backoff_ms(self) -> int:
+    def trigger_sync(self) -> None:
+    def trigger_policy_fetch(self) -> None:
+    def fetch_policy(self) -> PolicyOutcome | None:
+    def flush_events(self) -> tuple[int, int]:
+    def sync_now(self, *, force_policy_fetch: bool = False) -> SyncStepResult:
+    def step(self) -> SyncStepResult:
+    def start(self) -> None:
+    def stop(self, timeout_sec: float = 5.0) -> None:
+
+=== agent/core/timecalc.py ===
+SLOT_MINUTES = 30
+SLOTS_PER_DAY = 48
+DAYS_PER_WEEK = 7
+_SLOT_MS = SLOT_MINUTES * 60 * 1000
+_LOOKAHEAD_MS = DAYS_PER_WEEK * 24 * 60 * 60 * 1000
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_ONE_MS = timedelta(milliseconds=1)
+_ALL_ALLOWED_ROW = '1' * SLOTS_PER_DAY
+def local_dt(ts_ms: int, tz_name: str) -> datetime:
+def is_weekend(ts_ms: int, tz_name: str) -> bool:
+def day_key(ts_ms: int, tz_name: str) -> str:
+def is_slot_allowed(schedule: Sequence[str], ts_ms: int, tz_name: str) -> bool:
+def daily_quota_sec(quota: DailyQuotaMin, ts_ms: int, tz_name: str) -> int:
+def next_local_midnight_ms(ts_ms: int, tz_name: str) -> int:
+def ms_until_schedule_block(schedule: Sequence[str], ts_ms: int, tz_name: str) -> int | None:
+
+=== agent/core/usage.py ===
+_CATEGORY_VALUES = frozenset((c.value for c in Category))
+_DAY_KEY_RE = re.compile('\\d{4}-\\d{2}-\\d{2}')
+_STATE_KEYS = frozenset({'day_key', 'total_ms', 'group_ms', 'grants'})
+_GRANT_KEYS = frozenset({'command_id', 'ms_left', 'expires_at_ms'})
+_MIN_GRANT_MINUTES = 1
+_MAX_GRANT_MINUTES = 120
+class Grant:
+    command_id: str
+    ms_left: int
+    expires_at_ms: int
+class UsageState:
+    day_key: str
+    total_ms: int = 0
+    group_ms: dict[str, int] = field(default_factory=dict)
+    grants: list[Grant] = field(default_factory=list)
+    def total_sec(self) -> int:
+    def group_sec(self, category: str | Category | None) -> int:
+    def pool_left_sec(self, now_ms: int) -> int:
+    def drop_expired_grants(self, now_ms: int) -> None:
+    def roll_day(self, day_key: str, now_ms: int) -> bool:
+    def add_grant(self, command_id: str, minutes: int, now_ms: int, tz_name: str) -> Grant:
+    def count(self, delta_ms: int, *, base_blocked: bool, category: str | Category | None, now_ms: int) -> int:
+    def to_dict(self) -> dict[str, Any]:
+    def from_dict(cls, data: Mapping[str, Any]) -> UsageState:
+
+=== agent/core/ws_client.py ===
+WS_INITIAL_BACKOFF_MS = 1000
+WS_MAX_BACKOFF_MS = 30000
+_ACK_OUTCOMES = frozenset({'applied', 'expired', 'duplicate'})
+class WsClient:
+    def __init__(self, runtime: Runtime, api: ApiClient, sync_worker: SyncWorker, *, ssl_context: ssl.SSLContext | None = None, connect_fn: Callable[..., Any] | None = None, on_revoked: Callable[[], None] | None = None) -> None:
+    def backoff_ms(self) -> int:
+    def is_connected(self) -> bool:
+    def wake(self) -> None:
+    def handle_message(self, raw_text: str | bytes, conn: Any | None = None) -> str | None:
+    def run_session(self) -> bool:
+    def start(self) -> None:
+    def stop(self, timeout_sec: float = 5.0) -> None:

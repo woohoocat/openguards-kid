@@ -1,0 +1,147 @@
+=== common/models.py ===
+class EventType(StrEnum):
+    APP_START = 'app_start'
+    APP_STOP = 'app_stop'
+    DOMAIN_QUERY = 'domain_query'
+    BLOCKED_APP = 'blocked_app'
+    BLOCKED_DOMAIN = 'blocked_domain'
+    QUOTA_WARNING = 'quota_warning'
+    LOCKED = 'locked'
+    UNLOCK_REQUEST = 'unlock_request'
+    OVERRIDE_GRANTED = 'override_granted'
+class Category(StrEnum):
+    EDUCATION = 'education'
+    ENTERTAINMENT = 'entertainment'
+    SOCIAL = 'social'
+    GAMES = 'games'
+    INAPPROPRIATE = 'inappropriate'
+    UNCATEGORIZED = 'uncategorized'
+class Action(StrEnum):
+    ALLOW = 'allow'
+    BLOCK = 'block'
+class CommandType(StrEnum):
+    LOCK_NOW = 'lock_now'
+    UNLOCK = 'unlock'
+    ADD_TIME = 'add_time'
+    PURGE_DATA = 'purge_data'
+class CommandStatus(StrEnum):
+    PENDING = 'pending'
+    DELIVERED = 'delivered'
+    APPLIED = 'applied'
+    REJECTED = 'rejected'
+    EXPIRED = 'expired'
+class RequestKind(StrEnum):
+    MORE_TIME = 'more_time'
+    UNBLOCK_SITE = 'unblock_site'
+class RequestStatus(StrEnum):
+    PENDING = 'pending'
+    APPROVED = 'approved'
+    DENIED = 'denied'
+class Role(StrEnum):
+    PARENT = 'parent'
+    ADMIN = 'admin'
+class LockReason(StrEnum):
+    MANUAL = 'manual'
+    SCHEDULE = 'schedule'
+    QUOTA = 'quota'
+    CLOCK_ROLLBACK = 'clock_rollback'
+_LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+_DOMAIN_RE = re.compile(f'(?:{_LABEL}\\.)+{_LABEL}')
+_EXE_FORBIDDEN = frozenset('/\\:*?"<>|')
+_B64URL_RE = re.compile('[A-Za-z0-9_-]+')
+_APP_SUBJECT_TYPES = frozenset({EventType.APP_START, EventType.APP_STOP, EventType.BLOCKED_APP})
+_DOMAIN_SUBJECT_TYPES = frozenset({EventType.DOMAIN_QUERY, EventType.BLOCKED_DOMAIN})
+_ZERO_DURATION_TYPES = frozenset({EventType.APP_START, EventType.DOMAIN_QUERY, EventType.BLOCKED_APP, EventType.BLOCKED_DOMAIN, EventType.LOCKED, EventType.UNLOCK_REQUEST})
+_ALLOWED_WARN_BEFORE_MIN = frozenset({10, 5, 1})
+_WARNING_SECONDS = frozenset({600, 300, 60})
+_LOCK_REASONS = frozenset((r.value for r in LockReason))
+class Event(_Wire):
+    ts: Timestamp
+    device_id: UuidStr
+    child_id: UuidStr
+    type: EventType
+    subject: str | None
+    duration_sec: NonNegInt
+    policy_id: StrictInt
+class EventBatch(_Wire):
+    batch_id: UuidStr
+    events: Annotated[tuple[Event, ...], Field(min_length=1, max_length=500)]
+class DailyQuotaMin(_Wire):
+    weekday: QuotaMin
+    weekend: QuotaMin
+class TimeRules(_Wire):
+    daily_quota_min: DailyQuotaMin
+    schedule: Annotated[tuple[ScheduleRow, ...], Field(min_length=7, max_length=7)]
+    group_budget_min: dict[Category, QuotaMin]
+    warn_before_min: tuple[NonNegInt, ...]
+    grace_sec: NonNegInt
+    idle_timeout_sec: NonNegInt
+class AppRule(_Wire):
+    rule_id: Annotated[str, StringConstraints(min_length=1)]
+    name: ExeName
+    sha256: Sha256Hex | None
+    category: Category
+    action: Action
+    source: RuleSource
+class AppRules(_Wire):
+    mode: Literal['blocklist', 'allowlist']
+    rules: tuple[AppRule, ...]
+class DomainRule(_Wire):
+    domain: DomainStr
+    category: Category
+    action: Action
+    subdomains: StrictBool
+    source: RuleSource
+class WebRules(_Wire):
+    category_actions: dict[Category, Action]
+    domains: tuple[DomainRule, ...]
+    safesearch: StrictBool
+    doh_block: tuple[DomainStr, ...]
+class PolicyBody(_Wire):
+    policy_id: StrictInt
+    version: Annotated[int, Field(strict=True, ge=1)]
+    child_id: UuidStr
+    issued_at: Timestamp
+    expires_at: Timestamp
+    timezone: Timezone
+    time: TimeRules
+    apps: AppRules
+    web: WebRules
+    always_allow: tuple[DomainStr, ...]
+class Policy(PolicyBody):
+    signature: Base64UrlNoPad
+class CommandBody(_Wire):
+    command_id: UuidStr
+    device_id: UuidStr
+    type: CommandType
+    params: dict[str, StrictInt]
+    issued_at: Timestamp
+    expires_at: Timestamp
+    issued_by: UuidStr
+class Command(CommandBody):
+    signature: Base64UrlNoPad
+_RESULT_STATUSES = frozenset({CommandStatus.APPLIED, CommandStatus.REJECTED, CommandStatus.EXPIRED})
+class CommandResult(_Wire):
+    command_id: UuidStr
+    status: CommandStatus
+class HeartbeatRequest(_Wire):
+    policy_version: NonNegInt
+    quota_used_sec: NonNegInt
+    locked: StrictBool
+    agent_version: Annotated[str, StringConstraints(min_length=1)]
+    command_results: tuple[CommandResult, ...]
+class HeartbeatResponse(_Wire):
+    latest_policy_version: NonNegInt
+    commands: tuple[Command, ...]
+def to_wire(model: BaseModel) -> dict[str, Any]:
+
+=== common/signing.py ===
+_SIGNATURE_FIELD = 'signature'
+_KEY_BYTES = 32
+_SIGNATURE_BYTES = 64
+_B64URL_RE = re.compile('[A-Za-z0-9_-]*')
+def canonical_bytes(obj: Any) -> bytes:
+def generate_keypair() -> tuple[str, str]:
+def sign(body: Mapping[str, Any], private_key_b64u: str) -> dict[str, Any]:
+def verify(signed: Mapping[str, Any], public_key_b64u: str) -> bool:
+def batch_content_hash(events: Sequence[Mapping[str, Any]]) -> str:

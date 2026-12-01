@@ -107,39 +107,62 @@ class Runtime:
             self._identity: Identity | None = None
             self._evaluator = Evaluator(UsageState(day_key=_EPOCH_DAY))
 
-            # R3: the guard is built first but NOT checked until everything
-            # else is loaded.
+            had_guard_snapshot = store.load_clock_guard() is not None
             self._guard = ClockGuard(clock, snapshot=store.load_clock_guard())
 
             identity = store.load_identity()
             if identity is not None and identity.fingerprint_hash == fingerprint_hash:
                 self._identity = identity
-                self._boot_enrolled(identity)
+                if store.load_tokens() is None:
+                    self._needs_pairing = True
+                loaded = store.load_policy(identity.server_public_key)
+                if loaded is not None:
+                    _raw, policy = loaded
+                    self._policy = policy
+                    store.set("timezone", policy.timezone)
 
-            # First guard check: identity, policy and evaluator exist now, so a
-            # rollback detected at boot is recorded.
-            self._check()
+            # First guard check: identity and policy exist now, so any rollback
+            # detected at boot is recorded under the active policy.
+            boot_check = self._check()
+
+            if self._identity is not None:
+                self._boot_enrolled(
+                    self._identity,
+                    trusted_ms=boot_check.trusted_ms,
+                    persist_initial_guard=not had_guard_snapshot
+                    and not boot_check.rollback_started,
+                )
 
     # ------------------------------------------------------------------ boot
 
-    def _boot_enrolled(self, identity: Identity) -> None:
-        loaded = self._store.load_policy(identity.server_public_key)
-        if loaded is not None:
-            _raw, policy = loaded
-            self._policy = policy
-            self._store.set("timezone", policy.timezone)
-
+    def _boot_enrolled(
+        self,
+        identity: Identity,
+        *,
+        trusted_ms: int,
+        persist_initial_guard: bool,
+    ) -> None:
+        fallback_day = day_key(trusted_ms, self._tz())
         state = self._store.load_engine_state()
         if state is not None:
             try:
                 self._evaluator = Evaluator.from_dict(state)
             except ValueError:
-                self._evaluator = Evaluator(UsageState(day_key=_EPOCH_DAY))
-        self._handler = CommandHandler(
+                self._evaluator = Evaluator(UsageState(day_key=fallback_day))
+        else:
+            self._evaluator = Evaluator(UsageState(day_key=fallback_day))
+
+        handler = CommandHandler(
             identity.server_public_key,
             identity.device_id,
             handled=self._store.handled_commands(),
         )
+        handler.prune(trusted_ms)
+        self._store.prune_handled(trusted_ms)
+        self._handler = handler
+
+        if persist_initial_guard and not self._revoked():
+            self._store.save_clock_guard(self._guard.snapshot())
 
     # --------------------------------------------------------------- helpers
 
@@ -439,7 +462,17 @@ class Runtime:
     def heartbeat_info(self) -> HeartbeatInfo:
         with self._lock:
             if not self._active():
-                raise RuntimeError("Runtime is not active")
+                results = (
+                    tuple(dict(item) for item in self._store.pending_results())
+                    if self._enrolled()
+                    else ()
+                )
+                return HeartbeatInfo(
+                    policy_version=0,
+                    quota_used_sec=0,
+                    locked=False,
+                    command_results=results,
+                )
             trusted_ms = self._check().trusted_ms
             usage = self._evaluator.usage
             today = day_key(trusted_ms, self._tz())
@@ -500,6 +533,7 @@ class Runtime:
             if not self._enrolled():
                 return
             self._store.save_tokens(tokens)
+            self._needs_pairing = False
 
     # ------------------------------------------------------------ connection
 
@@ -523,16 +557,14 @@ class Runtime:
                 )
             trusted_ms = self._check().trusted_ms
             policy = self._policy
-            stale = (
-                policy is not None
-                and self._server_clock.estimate(trusted_ms) > policy.expires_at
-            )
+            now_est = self._server_clock.estimate(trusted_ms)
+            stale = policy is None or now_est >= policy.expires_at
             last_ok = self._store.last_sync_ok_at()
             connected = (
-                policy is not None
-                and not stale
+                not stale
+                and not self._needs_pairing
                 and last_ok is not None
-                and trusted_ms - last_ok < CONNECTED_WINDOW_MS
+                and (trusted_ms - last_ok) < CONNECTED_WINDOW_MS
             )
             return Connectivity(
                 connected=connected,

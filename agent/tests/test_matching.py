@@ -174,8 +174,10 @@ def test_is_exempt_always_allow_matches_host_and_subdomains() -> None:
     assert is_exempt("notschool.example.edu.vn", allow) is False
 
 
-def test_is_exempt_empty_lists_exempt_nothing() -> None:
-    assert matching.HARD_EXEMPT_HOSTS == ()
+def test_is_exempt_empty_always_allow_keeps_hard_exempts() -> None:
+    assert matching.HARD_EXEMPT_HOSTS == ("tongdai111.vn", "moet.gov.vn")
+    assert is_exempt("tongdai111.vn", []) is True
+    assert is_exempt("moet.gov.vn", ()) is True
     assert is_exempt("example.com", []) is False
     assert is_exempt("example.com", ()) is False
 

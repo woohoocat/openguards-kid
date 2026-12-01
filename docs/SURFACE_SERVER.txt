@@ -1,0 +1,482 @@
+=== server/app/clock.py ===
+def now_ms() -> int:
+
+=== server/app/config.py ===
+DEV_KEYS_PATH = Path('server') / 'dev_keys.json'
+_FALSE_VALUES = frozenset({'0', 'false', 'no', 'off', ''})
+class Settings:
+    db_url: str = 'sqlite:///./ogk.db'
+    token_secret: bytes
+    signing_private_key_b64u: str
+    signing_public_key_b64u: str
+    access_ttl_sec: int = 900
+    refresh_ttl_sec: int = 2592000
+    session_ttl_sec: int = 43200
+    pairing_ttl_sec: int = 600
+    lockout_threshold: int = 5
+    lockout_sec: int = 900
+    min_password_len: int = 10
+    login_rate: tuple[int, int] = (10, 60)
+    enroll_rate: tuple[int, int] = (10, 60)
+    cookie_secure: bool = True
+    public_base_url: str = 'https://localhost:8000'
+def load_settings() -> Settings:
+def get_settings() -> Settings:
+
+=== server/app/db.py ===
+DEFAULT_DATABASE_URL = 'sqlite:///./ogk.db'
+def make_engine(url: str = DEFAULT_DATABASE_URL) -> Engine:
+def get_session() -> Iterator[Session]:
+def create_all(engine: Engine) -> None:
+
+=== server/app/deps.py ===
+COOKIE_NAME = 'ogk_session'
+CSRF_HEADER = 'X-CSRF-Token'
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message: str) -> None:
+async def api_error_handler(request: Request, exc: Exception) -> JSONResponse:
+async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
+async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
+def get_db(request: Request) -> Iterator[Session]:
+def get_settings_dep(request: Request) -> Settings:
+def client_ip(request: Request) -> str:
+def get_current_session(request: Request, db: DbSession) -> WebSession:
+def get_current_parent(session: Annotated[WebSession, Depends(get_current_session)], db: DbSession) -> Parent:
+def require_csrf(request: Request, settings: SettingsDep) -> None:
+def get_current_device(request: Request, db: DbSession, settings: SettingsDep) -> Device:
+
+=== server/app/jobs/retention.py ===
+DAY_MS = 86400000
+EVENTS_MS = 90 * DAY_MS
+INGESTED_BATCHES_MS = 90 * DAY_MS
+COMMANDS_MS = 90 * DAY_MS
+CHILD_REQUESTS_MS = 90 * DAY_MS
+POLICY_SUPERSEDED_MS = 90 * DAY_MS
+REVOKED_DEVICE_MS = 30 * DAY_MS
+PAIRING_CODE_MS = 1 * DAY_MS
+TOKEN_MS = 30 * DAY_MS
+AUDIT_IP_MS = 90 * DAY_MS
+AUDIT_LOG_MS = 365 * DAY_MS
+COUNT_KEYS: tuple[str, ...] = ('events', 'ingested_batches', 'commands', 'child_requests', 'devices', 'policies', 'pairing_codes', 'refresh_tokens', 'web_sessions', 'audit_log', 'audit_log_ip_cleared')
+_CHUNK = 500
+def run_retention(session: Session, now_ms: int) -> dict[str, int]:
+def main() -> int:
+
+=== server/app/main.py ===
+API_PREFIX = '/api/v1'
+def create_app(settings: Settings | None = None, engine: Engine | None = None) -> FastAPI:
+
+=== server/app/models/tables.py ===
+ACTOR_TYPES: tuple[str, ...] = ('parent', 'child', 'device', 'system')
+class Base(DeclarativeBase):
+    pass
+class Parent(Base):
+    parent_id: Mapped[str] = _uuid_pk()
+    email: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String, nullable=False)
+    role: Mapped[str] = mapped_column(String, nullable=False)
+    failed_login_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text('0'))
+    locked_until: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    totp_secret_enc: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+class Child(Base):
+    child_id: Mapped[str] = _uuid_pk()
+    parent_id: Mapped[str] = mapped_column(String(36), ForeignKey('parents.parent_id'), nullable=False)
+    display_name: Mapped[str] = mapped_column(String, nullable=False)
+    age_group: Mapped[str] = mapped_column(String, nullable=False, default='6_11', server_default='6_11')
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    parent: Mapped['Parent'] = relationship()
+class Device(Base):
+    device_id: Mapped[str] = _uuid_pk()
+    child_id: Mapped[str] = mapped_column(String(36), ForeignKey('children.child_id'), nullable=False)
+    parent_id: Mapped[str] = mapped_column(String(36), ForeignKey('parents.parent_id'), nullable=False)
+    device_name: Mapped[str] = mapped_column(String, nullable=False)
+    fingerprint_hash: Mapped[str] = mapped_column(String, nullable=False)
+    secret_hash: Mapped[str] = mapped_column(String, nullable=False)
+    enrolled_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    last_seen_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_policy_version_seen: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    quota_used_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    locked: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    agent_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    child: Mapped['Child'] = relationship()
+class PairingCode(Base):
+    code_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    parent_id: Mapped[str] = mapped_column(String(36), ForeignKey('parents.parent_id'), nullable=False)
+    child_id: Mapped[str] = mapped_column(String(36), ForeignKey('children.child_id'), nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    used_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+class RefreshToken(Base):
+    token_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(36), ForeignKey('devices.device_id'), nullable=False)
+    issued_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+class WebSession(Base):
+    session_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    parent_id: Mapped[str] = mapped_column(String(36), ForeignKey('parents.parent_id'), nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    revoked_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+class PolicyRow(Base):
+    policy_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    child_id: Mapped[str] = mapped_column(String(36), ForeignKey('children.child_id'), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    body_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(36), nullable=False)
+class EventRow(Base):
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    device_id: Mapped[str] = mapped_column(String(36), ForeignKey('devices.device_id'), nullable=False)
+    child_id: Mapped[str] = mapped_column(String(36), ForeignKey('children.child_id'), nullable=False)
+    type: Mapped[str] = mapped_column(String, nullable=False)
+    subject: Mapped[str | None] = mapped_column(String, nullable=True)
+    duration_sec: Mapped[int] = mapped_column(Integer, nullable=False)
+    policy_id: Mapped[int] = mapped_column(Integer, ForeignKey('policies.policy_id'), nullable=False)
+class IngestedBatch(Base):
+    batch_id: Mapped[str] = _uuid_pk()
+    device_id: Mapped[str] = mapped_column(String(36), ForeignKey('devices.device_id'), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String, nullable=False)
+    event_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    received_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+class CommandRow(Base):
+    command_id: Mapped[str] = _uuid_pk()
+    device_id: Mapped[str] = mapped_column(String(36), ForeignKey('devices.device_id'), nullable=False)
+    type: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False)
+    issued_by: Mapped[str] = mapped_column(String(36), ForeignKey('parents.parent_id'), nullable=False)
+    issued_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    delivered_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    applied_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    body_json: Mapped[str] = mapped_column(Text, nullable=False)
+class ChildRequest(Base):
+    request_id: Mapped[str] = _uuid_pk()
+    child_id: Mapped[str] = mapped_column(String(36), ForeignKey('children.child_id'), nullable=False)
+    device_id: Mapped[str] = mapped_column(String(36), ForeignKey('devices.device_id'), nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    subject: Mapped[str | None] = mapped_column(String, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    decided_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(36), ForeignKey('parents.parent_id'), nullable=True)
+    response_note: Mapped[str | None] = mapped_column(String, nullable=True)
+class AuditLog(Base):
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    actor_type: Mapped[str] = mapped_column(String, nullable=False)
+    actor_id: Mapped[str] = mapped_column(String, nullable=False)
+    ip: Mapped[str | None] = mapped_column(String, nullable=True)
+    action: Mapped[str] = mapped_column(String, nullable=False)
+    target_type: Mapped[str] = mapped_column(String, nullable=False)
+    target_id: Mapped[str] = mapped_column(String, nullable=False)
+    old_value_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    new_value_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+=== server/app/routers/auth.py ===
+_EMAIL_RE = re.compile('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+_MAX_EMAIL_LEN = 254
+_MAX_PASSWORD_LEN = 1024
+_DUMMY_HASH = hash_password('openguard-kids-dummy-password')
+class RegisterRequest(BaseModel):
+    email: str = Field(max_length=_MAX_EMAIL_LEN)
+    password: str = Field(max_length=_MAX_PASSWORD_LEN)
+class LoginRequest(BaseModel):
+    email: str = Field(max_length=_MAX_EMAIL_LEN)
+    password: str = Field(max_length=_MAX_PASSWORD_LEN)
+def register(body: RegisterRequest, request: Request, db: DbSession, settings: SettingsDep) -> dict[str, Any]:
+def login(body: LoginRequest, request: Request, response: Response, db: DbSession, settings: SettingsDep) -> dict[str, Any]:
+def logout(request: Request, db: DbSession, settings: SettingsDep, session: Annotated[WebSession, Depends(get_current_session)], _csrf: Annotated[None, Depends(require_csrf)]) -> Response:
+def me(request: Request, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)]) -> dict[str, Any]:
+
+=== server/app/routers/child_view.py ===
+_NO_STORE = 'no-store'
+def get_child_session(request: Request, db: DbSession, settings: SettingsDep) -> cv.ChildSession:
+def create_ticket(response: Response, settings: SettingsDep, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]:
+def open_ticket(request: Request, db: DbSession, settings: SettingsDep, ticket: Annotated[str, Query()] = '') -> RedirectResponse:
+def child_me(db: DbSession, session: ChildSessionDep) -> dict[str, Any]:
+def child_report_summary(db: DbSession, session: ChildSessionDep, period: Literal['day', 'week'] = 'day', date: str | None = None) -> dict[str, Any]:
+def child_report_requests(db: DbSession, session: ChildSessionDep, limit: int = 20, offset: int = 0) -> dict[str, Any]:
+def child_policy(db: DbSession, session: ChildSessionDep) -> dict[str, Any]:
+def child_changelog(db: DbSession, session: ChildSessionDep, limit: int = 20, offset: int = 0) -> dict[str, Any]:
+
+=== server/app/routers/children.py ===
+_CODE_ATTEMPTS = 5
+class CreateChildRequest(BaseModel):
+    display_name: str = Field(min_length=1, max_length=64)
+    age_group: Literal['6_11'] = '6_11'
+def create_child(body: CreateChildRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]:
+def list_children(db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]:
+def create_pairing_code(child_id: str, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]:
+def revoke_device(device_id: str, request: Request, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> Response:
+
+=== server/app/routers/commands.py ===
+PARENT_COMMAND_TYPES = frozenset({CommandType.LOCK_NOW, CommandType.UNLOCK, CommandType.ADD_TIME})
+class IssueCommandRequest(BaseModel):
+    type: str
+    params: dict[str, Any] = Field(default_factory=dict)
+async def post_command(device_id: str, body: IssueCommandRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]:
+def list_commands(device_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]:
+
+=== server/app/routers/enroll.py ===
+class EnrollRequest(BaseModel):
+    code: str = Field(max_length=64)
+    fingerprint_hash: str = Field(pattern='^[0-9a-f]{64}$')
+    device_name: str = Field(min_length=1, max_length=64)
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(max_length=256)
+def enroll(body: EnrollRequest, request: Request, db: DbSession, settings: SettingsDep) -> dict[str, Any]:
+def refresh_token(body: RefreshRequest, db: DbSession, settings: SettingsDep) -> dict[str, Any]:
+
+=== server/app/routers/events.py ===
+def post_events(batch: EventBatch, db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]:
+
+=== server/app/routers/heartbeat.py ===
+def post_heartbeat(body: HeartbeatRequest, db: DbSession, settings: SettingsDep, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]:
+def get_policy(db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]:
+
+=== server/app/routers/policy.py ===
+_PART_KEYS: tuple[str, ...] = ('time', 'apps', 'web', 'always_allow')
+class PutPolicyRequest(BaseModel):
+    model_config = ConfigDict(extra='allow')
+    time: Any = None
+    apps: Any = None
+    web: Any = None
+    always_allow: Any = None
+def describe_error(exc: ValueError) -> str:
+async def push_policy_changed(app: FastAPI, db: Session, child_id: str, version: int) -> None:
+def get_policy(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> dict[str, Any]:
+async def put_policy(child_id: str, body: PutPolicyRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]:
+def policy_history(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)]) -> list[dict[str, Any]]:
+
+=== server/app/routers/purge.py ===
+class PurgeRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=1024)
+async def purge_child_data(child_id: str, body: PurgeRequest, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, int]:
+
+=== server/app/routers/reports.py ===
+def report_summary(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], period: Literal['day', 'week'] = 'day', date: str | None = None) -> dict[str, Any]:
+def report_requests(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], limit: int = 20, offset: int = 0) -> dict[str, Any]:
+
+=== server/app/routers/requests.py ===
+class CreateRequestBody(BaseModel):
+    kind: RequestKind
+    subject: str | None = None
+class DecisionBody(BaseModel):
+    decision: Literal['approved', 'denied']
+    note: str | None = Field(default=None, max_length=500)
+    minutes: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
+def post_request(body: CreateRequestBody, db: DbSession, device: Annotated[Device, Depends(get_current_device)]) -> dict[str, Any]:
+def list_device_requests(db: DbSession, device: Annotated[Device, Depends(get_current_device)], status: RequestStatus | None = None) -> list[dict[str, Any]]:
+def list_child_requests(child_id: str, db: DbSession, parent: Annotated[Parent, Depends(get_current_parent)], status: RequestStatus | None = None) -> list[dict[str, Any]]:
+async def decide(request_id: str, body: DecisionBody, request: Request, db: DbSession, settings: SettingsDep, parent: Annotated[Parent, Depends(get_current_parent)], _csrf: Annotated[None, Depends(require_csrf)]) -> dict[str, Any]:
+
+=== server/app/routers/ws.py ===
+WS_POLICY_VIOLATION = 1008
+async def device_ws(websocket: WebSocket) -> None:
+
+=== server/app/security.py ===
+PAIRING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+PAIRING_CODE_LENGTH = 8
+def hash_password(pw: str) -> str:
+def verify_password(stored: str, pw: str) -> bool:
+def validate_password_strength(pw: str, min_len: int = 10) -> None:
+def sha256_hex(s: str) -> str:
+def new_opaque_token() -> str:
+def make_access_token(device_id: str, exp_ms: int, secret: bytes) -> str:
+def parse_access_token(token: str, secret: bytes, now_ms: int) -> str | None:
+def make_csrf_token(session_token: str, secret: bytes) -> str:
+def check_csrf(session_token: str, csrf: str, secret: bytes) -> bool:
+def new_pairing_code() -> str:
+def normalize_pairing_code(s: str) -> str:
+class RateLimiter:
+    def __init__(self, max_calls: int, window_sec: int) -> None:
+    def allow(self, key: str) -> bool:
+
+=== server/app/services/audit.py ===
+def write_audit(session: Session, *, actor_type: str, actor_id: str, action: str, target_type: str, target_id: str, ip: str | None = None, old: Any = None, new: Any = None) -> None:
+
+=== server/app/services/audit_view.py ===
+PAGE_SIZE: Final[int] = 50
+UNKNOWN_TARGET: Final[str] = 'unknown'
+def list_parent_audit(session: Session, *, parent_id: str, page: int) -> dict[str, Any]:
+
+=== server/app/services/categories.py ===
+CATEGORIES_CSV: Path = Path(str(_common_models.__file__)).resolve().parent / 'data' / 'categories.csv'
+_HEADER: tuple[str, ...] = ('domain', 'category', 'subdomains')
+class CategoryEntry:
+    domain: str
+    category: Category
+    subdomains: bool
+def load_category_table(path: Path = CATEGORIES_CSV) -> tuple[CategoryEntry, ...]:
+def compile_domains(category_actions: Mapping[str, str], parent_rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+
+=== server/app/services/child_view.py ===
+API_PREFIX = '/api/v1'
+CHILD_COOKIE_NAME = 'ogk_child_view'
+CHILD_PAGE_PATH = '/child'
+TICKET_TTL_MS = 60000
+SESSION_TTL_SEC = 30 * 60
+SESSION_TTL_MS = SESSION_TTL_SEC * 1000
+_TICKET_PURPOSE = b'ogk-child-ticket:'
+_SESSION_PURPOSE = b'ogk-child-session:'
+_MAX_TOKEN_LEN = 1024
+_NONCE_STATE_ATTR = 'child_view_nonces'
+_DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh'
+_DATE_RE = re.compile('^\\d{4}-\\d{2}-\\d{2}$')
+_CHANGELOG_ACTIONS = ('policy_created', 'policy_updated')
+_DEVICE_KEYS = ('device_name', 'last_seen_at', 'quota_used_sec', 'locked')
+_LABEL_PARENT = 'Phụ huynh'
+_LABEL_SYSTEM = 'Hệ thống'
+class Ticket:
+    child_id: str
+    device_id: str
+    exp: int
+    nonce: str
+class ChildSession:
+    child_id: str
+    device_id: str
+    exp: int
+def build_ticket_url(*, device: Device, secret: bytes, public_base_url: str, now_ms: int) -> tuple[str, int]:
+def parse_ticket(secret: bytes, token: str, now_ms: int) -> Ticket | None:
+class NonceStore:
+    def __init__(self) -> None:
+    def consume(self, nonce: str, exp_ms: int, now_ms: int) -> bool:
+def get_nonce_store(app: FastAPI) -> NonceStore:
+def create_session_cookie(secret: bytes, ticket: Ticket, now_ms: int) -> tuple[str, int]:
+def device_is_active(session: Session, child_id: str, device_id: str) -> bool:
+def resolve_session(session: Session, secret: bytes, cookie: str | None, now_ms: int) -> ChildSession:
+def child_me(session: Session, child_id: str) -> dict[str, Any]:
+def summary_view(session: Session, *, child_id: str, period: Literal['day', 'week'], date: str | None, now_ms: int) -> dict[str, Any]:
+def requests_view(session: Session, *, child_id: str, limit: int, offset: int) -> dict[str, Any]:
+def policy_view(session: Session, child_id: str) -> dict[str, Any]:
+def changelog_page(session: Session, *, child_id: str, limit: int, offset: int) -> dict[str, Any]:
+
+=== server/app/services/command_service.py ===
+COMMAND_TTL_MS = 10 * 60 * 1000
+PURGE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+_OUTSTANDING_STATUSES = (CommandStatus.PENDING.value, CommandStatus.DELIVERED.value)
+def issue_command(session: Session, *, device: Device, issued_by: str, type: CommandType, params: Mapping[str, Any], now_ms: int, private_key_b64u: str, ip: str | None = None) -> CommandRow:
+def outstanding_commands(session: Session, device_id: str, now_ms: int) -> list[CommandRow]:
+def mark_delivered(session: Session, rows: Sequence[CommandRow], now_ms: int) -> None:
+def apply_results(session: Session, device_id: str, results: Sequence[CommandResult], now_ms: int) -> None:
+def command_dict(row: CommandRow) -> dict[str, Any]:
+
+=== server/app/services/event_service.py ===
+_INT64_MAX = 2 ** 63 - 1
+def ingest_batch(session: Session, device: Device, batch: EventBatch, now_ms: int) -> tuple[int, bool]:
+
+=== server/app/services/ownership.py ===
+def get_owned_child(session: Session, parent_id: str, child_id: str) -> Child:
+def get_owned_device(session: Session, parent_id: str, device_id: str) -> Device:
+
+=== server/app/services/policy_service.py ===
+DEFAULT_DOH: list[str] = ['dns.google', 'cloudflare-dns.com', 'mozilla.cloudflare-dns.com', 'dns.quad9.net', 'doh.opendns.com']
+_SUPPORTED_AGE_GROUPS = frozenset({'6_11'})
+_DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh'
+_POLICY_TTL_MS = 30 * 24 * 60 * 60 * 1000
+REISSUE_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000
+_PART_KEYS: tuple[str, ...] = ('time', 'apps', 'web', 'always_allow')
+_DEFAULT_SCHEDULE_ROW = '0' * 14 + '1' * 28 + '0' * 6
+def build_default_body(child_id: str, age_group: str, policy_id: int, version: int, now_ms: int, domain_rows: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+def get_latest_policy(session: Session, child_id: str) -> PolicyRow | None:
+def policy_dict(row: PolicyRow) -> dict[str, Any]:
+def create_policy_version(session: Session, *, child_id: str, created_by: str, private_key_b64u: str, now_ms: int, parts: Mapping[str, Any] | None = None, ip: str | None = None) -> PolicyRow:
+def reissue_if_expiring(session: Session, *, child_id: str, private_key_b64u: str, now_ms: int) -> PolicyRow | None:
+
+=== server/app/services/report_service.py ===
+TOP_LIMIT = 10
+WEEK_DAYS = 7
+MIN_PAGE_LIMIT = 1
+MAX_PAGE_LIMIT = 100
+MAX_OFFSET = 2 ** 63 - 1
+_DATE_RE = re.compile('\\d{4}-\\d{2}-\\d{2}', re.ASCII)
+_EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
+_ONE_MS = dt.timedelta(milliseconds=1)
+_ONE_DAY = dt.timedelta(days=1)
+def build_summary(session: Session, *, child_id: str, period: Literal['day', 'week'], date: str | None, now_ms: int) -> dict[str, Any]:
+def list_requests_page(session: Session, *, child_id: str, limit: int, offset: int) -> dict[str, Any]:
+
+=== server/app/services/request_service.py ===
+DEFAULT_MORE_TIME_MINUTES = 15
+def request_dict(row: ChildRequest) -> dict[str, Any]:
+def create_request(session: Session, device: Device, kind: RequestKind, subject: str | None, now_ms: int) -> ChildRequest:
+def decide_request(session: Session, *, parent: Parent, request_row: ChildRequest, decision: RequestStatus, note: str | None, minutes: int | None, private_key_b64u: str, now_ms: int, ip: str | None) -> dict[str, Any]:
+
+=== server/app/services/ws_manager.py ===
+class ConnectionManager:
+    def __init__(self) -> None:
+    async def connect(self, device_id: str, ws: WebSocket) -> None:
+    def disconnect(self, device_id: str, ws: WebSocket) -> None:
+    async def send_to_device(self, device_id: str, message: dict[str, Any]) -> bool:
+def get_manager(app: FastAPI) -> ConnectionManager:
+
+=== server/app/web/pages.py ===
+REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
+DASHBOARD_DIR: Final[Path] = REPO_ROOT / 'dashboard'
+TEMPLATES_DIR: Final[Path] = DASHBOARD_DIR / 'templates'
+STATIC_DIR: Final[Path] = DASHBOARD_DIR / 'static'
+SECURITY_HEADERS: Final[dict[str, str]] = {'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff'}
+CONNECTED_WINDOW_MS: Final[int] = 180000
+def apply_security_headers(response: Response) -> Response:
+def current_parent_or_none(request: Request, db: Session) -> Parent | None:
+def render(request: Request, template_name: str, context: dict[str, Any] | None = None, *, status_code: int = 200) -> HTMLResponse:
+def redirect_to_login() -> RedirectResponse:
+def build_child_view(db: Session, child: dict[str, Any], now: int) -> dict[str, Any]:
+def login_page(request: Request, db: DbDep) -> HTMLResponse:
+def index_page(request: Request, db: DbDep) -> Response:
+def devices_partial(child_id: str, request: Request, db: DbDep) -> Response:
+def privacy_page(request: Request, db: DbDep) -> HTMLResponse:
+REPORT_PERIODS: Final[tuple[str, ...]] = ('day', 'week')
+REPORT_REQUEST_LIMIT: Final[int] = 20
+DATE_PATTERN: Final[re.Pattern[str]] = re.compile('^\\d{4}-\\d{2}-\\d{2}$')
+INVALID_REPORT_MESSAGE: Final[str] = 'Khoảng thời gian hoặc ngày không hợp lệ. Hãy chọn một ngày hoặc 7 ngày, và nhập ngày theo dạng năm-tháng-ngày.'
+REQUEST_KIND_LABELS: Final[dict[str, str]] = {'more_time': 'Xin thêm thời gian', 'unblock_site': 'Xin mở chặn'}
+REQUEST_STATUS_LABELS: Final[dict[str, str]] = {'pending': 'Đang chờ', 'approved': 'Đã chấp thuận', 'denied': 'Đã từ chối'}
+CHART_WIDTH: Final[int] = 320
+CHART_BASELINE: Final[int] = 140
+CHART_MAX_BAR: Final[int] = 120
+CHART_MAX_BAR_WIDTH: Final[int] = 64
+def format_duration(seconds: int | None) -> str:
+def format_date_vi(iso_date: str) -> str:
+def parse_report_query(period: str | None, date: str | None) -> tuple[str, str | None] | None:
+def build_chart(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def build_request_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]:
+def build_report_context(db: Session, parent: Parent, child_id: str, period: str | None, date: str | None) -> dict[str, Any]:
+def reports_index(request: Request, db: DbDep) -> Response:
+def report_page(child_id: str, request: Request, db: DbDep, period: str | None = None, date: str | None = None) -> Response:
+def report_partial(child_id: str, request: Request, db: DbDep, period: str | None = None, date: str | None = None) -> Response:
+TIME_DAYS: Final[tuple[tuple[str, str], ...]] = (('Thứ Hai', 'T2'), ('Thứ Ba', 'T3'), ('Thứ Tư', 'T4'), ('Thứ Năm', 'T5'), ('Thứ Sáu', 'T6'), ('Thứ Bảy', 'T7'), ('Chủ nhật', 'CN'))
+SLOTS_PER_DAY: Final[int] = 48
+CATEGORY_LABELS: Final[dict[str, str]] = {'education': 'Học tập', 'entertainment': 'Giải trí', 'social': 'Mạng xã hội', 'games': 'Trò chơi', 'inappropriate': 'Không phù hợp', 'uncategorized': 'Chưa phân loại'}
+def slot_label(index: int) -> str:
+def build_schedule_rows(schedule: list[str]) -> list[dict[str, Any]]:
+def build_time_rules_context(db: Session, parent: Parent, child_id: str) -> dict[str, Any]:
+def rules_index(request: Request, db: DbDep) -> Response:
+def rules_time_page(child_id: str, request: Request, db: DbDep) -> Response:
+ACTION_LABELS: Final[dict[str, str]] = {'allow': 'Cho phép', 'block': 'Chặn'}
+ALWAYS_ALLOWED_FIXED: Final[tuple[str, ...]] = ('tongdai111.vn', 'moet.gov.vn')
+SHA_SHORT_LEN: Final[int] = 8
+def build_web_rules_context(db: Session, parent: Parent, child_id: str) -> dict[str, Any]:
+def rules_web_index(request: Request, db: DbDep) -> Response:
+def rules_web_page(child_id: str, request: Request, db: DbDep) -> Response:
+REQUEST_HISTORY_LIMIT: Final[int] = 20
+DEFAULT_TIMEZONE: Final[str] = 'UTC'
+def child_timezone(db: Session, child_id: str) -> str:
+def build_decision_rows(db: Session, items: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
+def build_requests_context(db: Session, parent: Parent) -> dict[str, Any]:
+def requests_page(request: Request, db: DbDep) -> Response:
+def requests_partial(request: Request, db: DbDep) -> Response:
+AUDIT_DEFAULT_TIMEZONE: Final[str] = 'Asia/Ho_Chi_Minh'
+AUDIT_TIME_FORMAT: Final[str] = '%d/%m/%Y %H:%M:%S'
+AUDIT_PAGE_CAP: Final[int] = 10 ** 18
+AUDIT_ACTOR_LABELS: Final[dict[str, str]] = {'parent': 'Phụ huynh', 'device': 'Thiết bị', 'system': 'Hệ thống'}
+AUDIT_TARGET_LABELS: Final[dict[str, str]] = {'parent': 'Tài khoản phụ huynh', 'child': 'Hồ sơ của trẻ', 'device': 'Thiết bị', 'policy': 'Chính sách'}
+AUDIT_ACTION_LABELS: Final[dict[str, str]] = {'register': 'Đăng ký tài khoản', 'login_success': 'Đăng nhập thành công', 'login_failed': 'Đăng nhập thất bại', 'logout': 'Đăng xuất', 'consent_pairing_code_created': 'Đồng ý và tạo mã ghép nối', 'device_enrolled': 'Thiết bị được ghép nối', 'device_revoked': 'Thu hồi thiết bị', 'command_issued': 'Gửi lệnh tới thiết bị', 'request_decided': 'Quyết định yêu cầu của trẻ', 'policy_created': 'Tạo chính sách', 'policy_updated': 'Cập nhật chính sách', 'policy_reissued': 'Gia hạn chính sách', 'purge_denied': 'Từ chối yêu cầu xóa dữ liệu', 'child_data_purged': 'Đã xóa dữ liệu hoạt động của trẻ'}
+def parse_audit_page(raw: str | None) -> int:
+def audit_timezone(db: Session, parent: Parent) -> str:
+def format_audit_json(raw: str | None) -> str | None:
+def build_audit_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]:
+def audit_page(request: Request, db: DbDep, page: str | None = None) -> Response:
