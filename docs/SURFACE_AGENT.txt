@@ -96,6 +96,91 @@ class CommandHandler:
     def prune(self, now_ms: int) -> int:
     def handle(self, raw: object, *, trusted_ms: int, evaluator: Evaluator, tz_name: str) -> HandledResult:
 
+=== agent/core/dns_filter.py ===
+DNS_BLOCK_EVENT_THROTTLE_MS = 60000
+ALWAYS_BLOCKED_DOH_HOSTS: tuple[str, ...] = ('use-application-dns.net',)
+class DnsDecision:
+    allowed: bool
+    action: DnsAction
+    reason: str
+    category: str | None
+    matched_rule: str | None
+    emit_event: bool
+    event_type: str | None
+    event_subject: str | None
+    safesearch_cname: str | None = None
+    rule_source: str | None = None
+def normalize_domain(domain: str) -> str:
+def matches_domain(domain: str, pattern: str) -> bool:
+def extract_host_from_url(server_url: str | None) -> str | None:
+class DnsFilter:
+    def __init__(self, policy: Policy | None, *, server_host: str | None = None, extra_exempt_hosts: Iterable[str] = (), domain_categories: Mapping[str, str | Category] | None = None) -> None:
+    def policy(self) -> Policy | None:
+    def evaluate(self, qname: str, qtype: int = 1, *, is_locked: bool = False, now_ms: int | None = None) -> DnsDecision:
+def evaluate_dns_query(qname: str, qtype: int, policy: Policy | None, *, is_locked: bool = False, now_ms: int | None = None, server_host: str | None = None, extra_exempt_hosts: Sequence[str] = (), domain_categories: Mapping[str, str | Category] | None = None) -> DnsDecision:
+class DnsEventThrottler:
+    def __init__(self, window_ms: int = DNS_BLOCK_EVENT_THROTTLE_MS) -> None:
+    def window_ms(self) -> int:
+    def should_emit(self, subject: str | None, now_ms: int, *, event_type: str = EventType.BLOCKED_DOMAIN.value) -> bool:
+    def prune(self, now_ms: int) -> int:
+    def clear(self) -> None:
+
+=== agent/core/dns_wire.py ===
+QTYPE_A = 1
+QTYPE_NS = 2
+QTYPE_CNAME = 5
+QTYPE_SOA = 6
+QTYPE_PTR = 12
+QTYPE_MX = 15
+QTYPE_TXT = 16
+QTYPE_AAAA = 28
+QTYPE_SRV = 33
+QTYPE_OPT = 41
+QTYPE_HTTPS = 65
+QTYPE_ANY = 255
+QCLASS_IN = 1
+RCODE_NOERROR = 0
+RCODE_FORMERR = 1
+RCODE_SERVFAIL = 2
+RCODE_NXDOMAIN = 3
+RCODE_NOTIMP = 4
+RCODE_REFUSED = 5
+_HEADER_LEN = 12
+_MAX_LABEL_LEN = 63
+_MAX_NAME_WIRE_LEN = 255
+_MAX_COMPRESSION_JUMPS = 128
+_FLAG_QR = 32768
+_FLAG_OPCODE_MASK = 30720
+_FLAG_AA = 1024
+_FLAG_TC = 512
+_FLAG_RD = 256
+_FLAG_RA = 128
+_FLAG_Z_MASK = 112
+_FLAG_RCODE_MASK = 15
+class DnsWireError(ValueError):
+    pass
+class DnsQuestion:
+    qname: str
+    qtype: int
+    qclass: int
+    wire_bytes: bytes
+class DnsQuery:
+    txid: int
+    flags: int
+    opcode: int
+    rd: bool
+    qdcount: int
+    qname: str
+    qtype: int
+    qclass: int
+    question_wire: bytes
+def decode_qname(packet: bytes, offset: int) -> tuple[str, int]:
+def encode_qname(qname: str) -> bytes:
+def parse_dns_query(packet: bytes) -> DnsQuery:
+def build_nxdomain_response(query_packet: bytes) -> bytes:
+def build_blocked_ip_response(query_packet: bytes, ipv4: str = '0.0.0.0', ipv6: str = '::', ttl: int = 30) -> bytes:
+def build_cname_response(query_packet: bytes, cname: str, ttl: int = 30) -> bytes:
+
 === agent/core/domains.py ===
 MULTI_LABEL_SUFFIXES: frozenset[str] = frozenset({'com.vn', 'net.vn', 'org.vn', 'edu.vn', 'gov.vn', 'ac.vn', 'biz.vn', 'info.vn', 'name.vn', 'pro.vn', 'health.vn', 'int.vn', 'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au', 'edu.au', 'gov.au', 'co.jp', 'co.nz', 'com.sg', 'com.cn', 'co.kr', 'com.br', 'co.in'})
 NOISE_SUFFIXES: tuple[str, ...] = ('arpa', 'local', 'localhost', 'lan', 'windowsupdate.com', 'msftconnecttest.com', 'msftncsi.com')
@@ -203,6 +288,28 @@ class Protector(Protocol):
 class NullProtector:
     def protect(self, data: bytes) -> bytes:
     def unprotect(self, blob: bytes) -> bytes:
+class SessionInfo:
+    active: bool
+    workstation_locked: bool
+class ForegroundApp:
+    exe_name: str
+    pid: int
+    path: str | None
+class ProcInfo:
+    pid: int
+    exe_name: str
+    path: str | None
+    user_is_child: bool
+class ActivitySource(Protocol):
+    def idle_sec(self) -> int:
+    def session(self) -> SessionInfo:
+    def foreground(self) -> ForegroundApp | None:
+    def processes(self) -> list[ProcInfo]:
+    def sha256_of(self, path: str) -> str | None:
+class Enforcer(Protocol):
+    def lock_workstation(self) -> bool:
+    def kill(self, pid: int) -> bool:
+    def notify(self, notice: Notice) -> None:
 
 === agent/core/runtime.py ===
 FLUSH_INTERVAL_MS = 10000
@@ -392,3 +499,153 @@ class WsClient:
     def run_session(self) -> bool:
     def start(self) -> None:
     def stop(self, timeout_sec: float = 5.0) -> None:
+
+=== agent/service/main.py ===
+ENGINE_TICK_INTERVAL_MS = 1000
+APP_SCAN_INTERVAL_MS = 2000
+LOCK_RETRY_INTERVAL_MS = 5000
+HASH_WAIT_TIMEOUT_SEC = 2.0
+BLOCKED_APP_EVENT_THROTTLE_MS = 60000
+BLOCKED_APP_NOTICE_THROTTLE_MS = 10000
+DEFAULT_AGENT_VERSION = '0.1.0'
+IGNORED_FOREGROUND_EXES: frozenset[str] = frozenset({'explorer.exe', 'lockapp.exe', 'searchhost.exe', 'shellexperiencehost.exe'})
+_CONFIG_FILENAME = 'config.json'
+_HASH_WORKERS = 2
+class AgentServiceRunner:
+    def __init__(self, *, runtime: Runtime, clock: Clock, activity_source: ActivitySource, enforcer: Enforcer, store: Store | None = None, sync_worker: SyncWorker | None = None, ws_client: WsClient | None = None, hash_executor: Any | None = None, own_pids: Collection[int] | None = None, own_paths: Collection[str] = (), ignored_exes: Collection[str] = IGNORED_FOREGROUND_EXES, on_start_hooks: Sequence[Callable[[], None]] = (), on_stop_hooks: Sequence[Callable[[], None]] = ()) -> None:
+    def runtime(self) -> Runtime:
+    def scan_processes(self, mono_now: int | None = None) -> None:
+    def step_once(self) -> Decision | None:
+    def start(self) -> None:
+    def stop(self) -> None:
+    def wait_stopped(self, timeout_sec: float | None = None) -> bool:
+def build_production_runner(data_dir: Path | None = None, *, agent_version: str = DEFAULT_AGENT_VERSION) -> AgentServiceRunner:
+def main(argv: Sequence[str] | None = None) -> int:
+
+=== agent/service/win_service.py ===
+SERVICE_NAME = 'OpenGuardKids'
+SERVICE_DISPLAY_NAME = 'OpenGuardKids Parental Control'
+SERVICE_DESCRIPTION = 'OpenGuardKids parental control enforcement and sync service.'
+_STOP_TIMEOUT_SEC = 15.0
+class ServiceRunner(Protocol):
+    def start(self) -> None:
+    def stop(self) -> None:
+    def wait_stopped(self, timeout_sec: float | None = None) -> bool:
+class OpenGuardKidsService(_ServiceFrameworkBase):
+    runner_factory: Callable[[], ServiceRunner] | None = None
+    def __init__(self, args: Any = (), *, runner_factory: Callable[[], ServiceRunner] | None = None) -> None:
+    def SvcStop(self) -> None:
+    def SvcDoRun(self) -> None:
+def run_console(runner: ServiceRunner, *, poll_interval_sec: float = 0.25, stop_timeout_sec: float = _STOP_TIMEOUT_SEC) -> int:
+
+=== agent/win/acl.py ===
+APP_DIR_NAME = 'OpenGuardKids'
+LOG_DIR_NAME = 'logs'
+LOG_FILE_NAME = 'agent.log'
+AGENT_DB_FILENAME = 'agent.db'
+SYSTEM_SID = 'S-1-5-18'
+ADMINISTRATORS_SID = 'S-1-5-32-544'
+USERS_SID = 'S-1-5-32-545'
+_LOG_MAX_BYTES = 5 * 1024 * 1024
+_LOG_BACKUP_COUNT = 5
+_LOGGER_NAME = 'openguardkids.agent'
+def default_data_dir() -> Path:
+def apply_secure_file_acl(file_path: Path, *, acl_applier: Callable[[Path, bool], None] | None = None) -> None:
+def ensure_secure_data_dir(data_dir: Path | None = None, *, acl_applier: Callable[[Path, bool], None] | None = None) -> Path:
+def configure_service_logging(log_dir: Path, level: int = logging.INFO, *, logger_name: str = _LOGGER_NAME, max_bytes: int = _LOG_MAX_BYTES, backup_count: int = _LOG_BACKUP_COUNT) -> logging.Logger:
+
+=== agent/win/activity.py ===
+DEFAULT_SYSTEM_SIDS: frozenset[str] = frozenset({'S-1-5-18', 'S-1-5-19', 'S-1-5-20'})
+DEFAULT_ADMIN_SIDS: frozenset[str] = frozenset({'S-1-5-32-544'})
+_SERVICE_SID_PREFIXES: tuple[str, ...] = ('S-1-5-80-', 'S-1-5-90-')
+_PROCESS_QUERY_LIMITED_INFORMATION = 4096
+_TOKEN_QUERY = 8
+_TOKEN_USER = 1
+_TOKEN_GROUPS = 2
+_SE_GROUP_ENABLED = 4
+_WTS_CURRENT_SERVER_HANDLE = wintypes.HANDLE(0)
+_WTS_SESSION_INFO_EX = 25
+_WTS_ACTIVE = 0
+_WTS_SESSIONSTATE_LOCK = 0
+_WTS_SESSIONSTATE_UNLOCK = 1
+_INVALID_SESSION_ID = 4294967295
+_DESKTOP_SWITCHDESKTOP = 256
+_UOI_NAME = 2
+_TH32CS_SNAPPROCESS = 2
+_INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+_DEFAULT_CACHE_SIZE = 1024
+def is_protected_process(proc: ProcInfo, *, allowlist_mode: bool, own_pids: Collection[int] = (), own_paths: Collection[str] = (), session_id: int | None = None, system_root: str | None = None) -> bool:
+class WindowsActivitySource:
+    def __init__(self, *, child_sid: str | None = None, system_sids: Collection[str] = DEFAULT_SYSTEM_SIDS, admin_sids: Collection[str] = DEFAULT_ADMIN_SIDS, own_pids: Collection[int] | None = None, own_paths: Collection[str] = (), hash_cache_size: int = _DEFAULT_CACHE_SIZE) -> None:
+    def own_pids(self) -> frozenset[int]:
+    def own_paths(self) -> frozenset[str]:
+    def is_protected(self, proc: ProcInfo, *, allowlist_mode: bool, session_id: int | None = None) -> bool:
+    def idle_sec(self) -> int:
+    def session(self) -> SessionInfo:
+    def foreground(self) -> ForegroundApp | None:
+    def processes(self) -> list[ProcInfo]:
+    def sha256_of(self, path: str) -> str | None:
+
+=== agent/win/dns_host.py ===
+DEFAULT_DNS_BIND_HOST = '127.0.0.1'
+DEFAULT_DNS_BIND_PORT = 53
+DEFAULT_UPSTREAM_ADDRS: tuple[tuple[str, int], ...] = (('1.1.1.1', 53), ('8.8.8.8', 53))
+DEFAULT_UPSTREAM_TIMEOUT_SEC = 2.0
+_MAX_UDP_DNS_BYTES = 4096
+_SOCKET_POLL_TIMEOUT_SEC = 0.25
+def default_udp_forwarder(query_packet: bytes, upstream_addr: tuple[str, int], timeout_sec: float) -> bytes | None:
+class DnsProxyServer:
+    def __init__(self, runtime: Runtime, *, dns_filter: DnsFilter | None = None, throttler: DnsEventThrottler | None = None, upstream_forwarder: UpstreamForwarder | None = None, on_notice: Callable[[Notice], None] | None = None, upstream_addrs: Sequence[tuple[str, int]] = DEFAULT_UPSTREAM_ADDRS, upstream_timeout_sec: float = DEFAULT_UPSTREAM_TIMEOUT_SEC, sinkhole_ipv4: str = '0.0.0.0', sinkhole_ipv6: str = '::', ttl: int = 30, server_host: str | None = None, extra_exempt_hosts: Iterable[str] = (), is_locked_fn: Callable[[], bool] | None = None) -> None:
+    def handle_query_bytes(self, query_packet: bytes, *, now_ms: int | None = None) -> bytes:
+class DnsHost:
+    def __init__(self, runtime: Runtime, *, dns_filter: DnsFilter | None = None, throttler: DnsEventThrottler | None = None, upstream_forwarder: UpstreamForwarder | None = None, on_notice: Callable[[Notice], None] | None = None, bind_host: str = DEFAULT_DNS_BIND_HOST, bind_port: int = DEFAULT_DNS_BIND_PORT, upstream_addrs: Sequence[tuple[str, int]] = DEFAULT_UPSTREAM_ADDRS, upstream_timeout_sec: float = DEFAULT_UPSTREAM_TIMEOUT_SEC, sinkhole_ipv4: str = '0.0.0.0', sinkhole_ipv6: str = '::', ttl: int = 30, server_host: str | None = None, extra_exempt_hosts: Iterable[str] = (), is_locked_fn: Callable[[], bool] | None = None, socket_factory: Callable[[], socket.socket] | None = None) -> None:
+    def bound(self) -> bool:
+    def bound_addr(self) -> tuple[str, int] | None:
+    def proxy(self) -> DnsProxyServer:
+    def handle_query_bytes(self, query_packet: bytes, *, now_ms: int | None = None) -> bytes:
+    def start(self) -> None:
+    def stop(self, timeout_sec: float = 2.0) -> None:
+
+=== agent/win/dpapi.py ===
+CRYPTPROTECT_UI_FORBIDDEN = 1
+CRYPTPROTECT_LOCAL_MACHINE = 4
+_DEFAULT_FLAGS = CRYPTPROTECT_LOCAL_MACHINE | CRYPTPROTECT_UI_FORBIDDEN
+class DpapiProtector:
+    def __init__(self, *, flags: int = _DEFAULT_FLAGS) -> None:
+    def protect(self, data: bytes) -> bytes:
+    def unprotect(self, blob: bytes) -> bytes:
+
+=== agent/win/enforcer.py ===
+_PROCESS_TERMINATE = 1
+_SYNCHRONIZE = 1048576
+_STILL_ACTIVE = 259
+_ERROR_ACCESS_DENIED = 5
+_ERROR_INVALID_PARAMETER = 87
+_INVALID_SESSION_ID = 4294967295
+_CREATE_NO_WINDOW = 134217728
+_CREATE_UNICODE_ENVIRONMENT = 1024
+class WindowsEnforcer:
+    def __init__(self, *, sink: Callable[[Notice], None] | None = None, lock_fn: Callable[[], bool] | None = None, kill_fn: Callable[[int], bool] | None = None) -> None:
+    def set_sink(self, sink: Callable[[Notice], None] | None) -> None:
+    def lock_workstation(self) -> bool:
+    def kill(self, pid: int) -> bool:
+    def notify(self, notice: Notice) -> None:
+
+=== agent/win/machine.py ===
+CRYPTOGRAPHY_REG_PATH = 'SOFTWARE\\Microsoft\\Cryptography'
+MACHINE_GUID_VALUE_NAME = 'MachineGuid'
+def read_machine_guid() -> str:
+def compute_fingerprint_hash(machine_guid: str | None = None) -> str:
+
+=== agent/win/tls.py ===
+_SHA256_HEX_RE = re.compile('[0-9a-f]{64}')
+class AgentConfig:
+    server_url: str
+    ca_file: str | None = None
+    pins: tuple[str, ...] = ()
+def load_agent_config(config_path: Path) -> AgentConfig:
+def spki_sha256_from_der(der_cert: bytes) -> str:
+def verify_spki_pins(der_cert: bytes, pins: Sequence[str]) -> bool:
+def verify_peer_spki(peer: Any, pins: Sequence[str]) -> None:
+def build_pinned_ssl_context(ca_file: str | None, pins: Sequence[str] = ()) -> ssl.SSLContext:
+def build_pinned_http_client(config: AgentConfig, *, timeout: float = 15.0, ssl_context: ssl.SSLContext | None = None) -> Any:
