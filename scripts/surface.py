@@ -8,9 +8,10 @@ SHARDS = {
     "SURFACE_COMMON.txt": ["common"],
     "SURFACE_AGENT.txt": ["agent"],
     "SURFACE_SERVER.txt": ["server"],
+    "SURFACE_DASHBOARD.txt": ["dashboard", "server/app/web"],
 }
 
-EXCLUDE_PARTS = {"tests", "tools", "__pycache__", ".venv", "venv"}
+EXCLUDE_PARTS = {"tests", "tools", "__pycache__", ".venv", "venv", "static", "templates"}
 
 
 def is_excluded(path: Path) -> bool:
@@ -107,13 +108,15 @@ def extract_file_surface(py_file: Path) -> list[str]:
 
 def build_shard(output_name: str, folders: list[str]) -> None:
     out_lines: list[str] = []
+    seen_files: set[Path] = set()
     for folder in folders:
         base = ROOT / folder
         if not base.exists():
             continue
         for py_file in sorted(base.rglob("*.py")):
-            if is_excluded(py_file.relative_to(ROOT)):
+            if py_file in seen_files or is_excluded(py_file.relative_to(ROOT)):
                 continue
+            seen_files.add(py_file)
             rel = py_file.relative_to(ROOT).as_posix()
             extracted = extract_file_surface(py_file)
             if extracted:

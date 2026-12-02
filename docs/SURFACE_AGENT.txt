@@ -507,13 +507,19 @@ LOCK_RETRY_INTERVAL_MS = 5000
 HASH_WAIT_TIMEOUT_SEC = 2.0
 BLOCKED_APP_EVENT_THROTTLE_MS = 60000
 BLOCKED_APP_NOTICE_THROTTLE_MS = 10000
+TRAY_LIVENESS_TIMEOUT_MS = 90000
+TRAY_LAUNCH_RETRY_INTERVAL_MS = 30000
+TRAY_MAX_LAUNCH_ATTEMPTS = 3
+TRAY_RECOVERY_RETRY_INTERVAL_MS = 300000
 DEFAULT_AGENT_VERSION = '0.1.0'
 IGNORED_FOREGROUND_EXES: frozenset[str] = frozenset({'explorer.exe', 'lockapp.exe', 'searchhost.exe', 'shellexperiencehost.exe'})
 _CONFIG_FILENAME = 'config.json'
 _HASH_WORKERS = 2
 class AgentServiceRunner:
-    def __init__(self, *, runtime: Runtime, clock: Clock, activity_source: ActivitySource, enforcer: Enforcer, store: Store | None = None, sync_worker: SyncWorker | None = None, ws_client: WsClient | None = None, hash_executor: Any | None = None, own_pids: Collection[int] | None = None, own_paths: Collection[str] = (), ignored_exes: Collection[str] = IGNORED_FOREGROUND_EXES, on_start_hooks: Sequence[Callable[[], None]] = (), on_stop_hooks: Sequence[Callable[[], None]] = ()) -> None:
+    def __init__(self, *, runtime: Runtime, clock: Clock, activity_source: ActivitySource, enforcer: Enforcer, store: Store | None = None, sync_worker: SyncWorker | None = None, ws_client: WsClient | None = None, ipc_server: Any | None = None, dns_host: Any | None = None, tray_launcher: Callable[[], bool] | None = None, on_apply_system_dns: Callable[[], None] | None = None, on_restore_system_dns: Callable[[], None] | None = None, on_stopped_no_tray: Callable[[], None] | None = None, hash_executor: Any | None = None, own_pids: Collection[int] | None = None, own_paths: Collection[str] = (), ignored_exes: Collection[str] = IGNORED_FOREGROUND_EXES, on_start_hooks: Sequence[Callable[[], None]] = (), on_stop_hooks: Sequence[Callable[[], None]] = ()) -> None:
     def runtime(self) -> Runtime:
+    def stopped_no_tray(self) -> bool:
+    def check_tray_liveness(self, mono_now: int | None = None, *, session_active: bool | None = None) -> bool:
     def scan_processes(self, mono_now: int | None = None) -> None:
     def step_once(self) -> Decision | None:
     def start(self) -> None:
@@ -537,6 +543,48 @@ class OpenGuardKidsService(_ServiceFrameworkBase):
     def SvcStop(self) -> None:
     def SvcDoRun(self) -> None:
 def run_console(runner: ServiceRunner, *, poll_interval_sec: float = 0.25, stop_timeout_sec: float = _STOP_TIMEOUT_SEC) -> int:
+
+=== agent/tray/app.py ===
+APP_TITLE_VI = 'OpenGuard Kids'
+_CONFIG_FILENAME = 'config.json'
+MENU_LABELS_VI: dict[str, str] = {'status': 'Thời gian còn lại', 'request_time': 'Xin thêm thời gian', 'open_child_page': 'Xem nhật ký & quy tắc của con', 'ack_notice': 'Đã hiểu thông báo', 'refresh': 'Cập nhật trạng thái'}
+STATE_LABELS_VI: dict[str, str] = {'allowed': 'Đang hoạt động bình thường', 'warning': 'Sắp hết thời gian sử dụng', 'grace': 'Sắp khóa máy — hãy lưu bài làm', 'locked': 'Đã hết thời gian hoặc đang bị khóa'}
+REASON_LABELS_VI: dict[str, str] = {'manual': 'Phụ huynh đã khóa thiết bị', 'schedule': 'Ngoài khung giờ cho phép', 'quota': 'Đã dùng hết thời lượng hôm nay', 'clock_rollback': 'Phát hiện đồng hồ hệ thống bị chỉnh lùi', 'budget': 'Đã hết thời lượng nhóm ứng dụng'}
+SOURCE_LABELS_VI: dict[str, str] = {'parent': 'Quy tắc do phụ huynh đặt', 'default': 'Quy tắc mặc định', 'system': 'Hệ thống bảo vệ'}
+class TrayNotification:
+    title: str
+    message: str
+    kind: str
+    notice_id: str | None = None
+class TrayUiBackend(Protocol):
+    def update_tooltip(self, tooltip: str) -> None:
+    def update_status_text(self, text: str) -> None:
+    def show_notification(self, notification: TrayNotification) -> None:
+    def run_event_loop(self, stop_event: threading.Event) -> None:
+    def stop_event_loop(self) -> None:
+class HeadlessTrayUiBackend:
+    def __init__(self) -> None:
+    def update_tooltip(self, tooltip: str) -> None:
+    def update_status_text(self, text: str) -> None:
+    def show_notification(self, notification: TrayNotification) -> None:
+    def run_event_loop(self, stop_event: threading.Event) -> None:
+    def stop_event_loop(self) -> None:
+def format_duration_vi(seconds: int) -> str:
+def format_status_summary_vi(state: TrayState) -> str:
+def format_notice_vi(item: TrayNoticeItem) -> TrayNotification:
+class TrayApp:
+    def __init__(self, *, controller: TrayController | None = None, ipc_client: IpcClient | None = None, client_factory: Callable[[], IpcClient] | None = None, ui_backend: TrayUiBackend | None = None, browser_opener: Callable[[str], Any] | None = None, pipe_name: str = PIPE_NAME, server_url: str | None = None, allowed_host: str | None = None, data_dir: Path | None = None, pid: int | None = None, session_id: int | None = None, exe_name: str | None = None, ping_interval_sec: float = DEFAULT_TRAY_PING_INTERVAL_SEC, recv_timeout_sec: float = DEFAULT_TRAY_RECV_TIMEOUT_SEC) -> None:
+    def controller(self) -> TrayController:
+    def ui_backend(self) -> TrayUiBackend:
+    def start(self) -> None:
+    def stop(self, timeout_sec: float = 2.0) -> None:
+    def run(self) -> int:
+    def request_more_time(self, minutes: int | None = 15, reason: str | None = None) -> None:
+    def request_unblock(self, subject: str, reason: str | None = None) -> None:
+    def acknowledge_notice(self, notice_id: str | None = None, *, dismiss: bool = False, notice_version: str | None = None) -> None:
+    def open_child_page(self) -> None:
+    def refresh_status(self) -> None:
+def main(argv: Sequence[str] | None = None, *, app: TrayApp | None = None) -> int:
 
 === agent/win/acl.py ===
 APP_DIR_NAME = 'OpenGuardKids'
@@ -631,6 +679,140 @@ class WindowsEnforcer:
     def kill(self, pid: int) -> bool:
     def notify(self, notice: Notice) -> None:
 
+=== agent/win/ipc.py ===
+PIPE_NAME = '\\\\.\\pipe\\OpenGuardKids'
+IPC_PROTOCOL_VERSION = 1
+MAX_IPC_FRAME_BYTES = 65536
+DEFAULT_CONNECT_TIMEOUT_SEC = 2.0
+DEFAULT_RECONNECT_INITIAL_SEC = 0.25
+DEFAULT_RECONNECT_MAX_SEC = 5.0
+TRAY_MESSAGE_TYPES: frozenset[str] = frozenset({'hello', 'ping', 'get_status', 'request_time', 'send_request', 'get_requests', 'open_child_page', 'ack_notice', 'child_ack'})
+SERVICE_MESSAGE_TYPES: frozenset[str] = frozenset({'welcome', 'status', 'notice', 'requests', 'child_page', 'ack_reply', 'error'})
+ALL_MESSAGE_TYPES: frozenset[str] = TRAY_MESSAGE_TYPES | SERVICE_MESSAGE_TYPES
+class IpcProtocolError(ValueError):
+    pass
+class IpcTransportError(OSError):
+    pass
+class IpcMessage:
+    type: str
+    payload: dict[str, Any] = field(default_factory=dict)
+    v: int = IPC_PROTOCOL_VERSION
+    def to_dict(self) -> dict[str, Any]:
+class TrayHello:
+    pid: int
+    session_id: int | None = None
+    exe_name: str | None = None
+class TimeRequestPayload:
+    kind: str = 'more_time'
+    subject: str | None = None
+    minutes: int | None = None
+    reason: str | None = None
+class NoticeAckPayload:
+    notice_id: str | None = None
+    action: Literal['acked', 'dismissed'] = 'acked'
+    notice_version: str | None = None
+class StatusSnapshot:
+    state: str
+    reason: str | None = None
+    effective_rem_sec: int = 0
+    grace_rem_sec: int = 0
+    pool_left_sec: int = 0
+    quota_used_sec: int = 0
+    quota_total_sec: int = 0
+    connected: bool = False
+    policy_stale: bool = False
+    policy_version: int = 0
+    needs_pairing: bool = False
+    revoked: bool = False
+    notices: tuple[dict[str, Any], ...] = ()
+    def to_dict(self) -> dict[str, Any]:
+    def from_mapping(cls, data: Mapping[str, Any]) -> StatusSnapshot:
+def notice_to_dict(notice: Notice, *, notice_id: str | None = None, source: str | None = None, subject: str | None = None, ts: int | None = None) -> dict[str, Any]:
+def notice_from_dict(data: Mapping[str, Any]) -> Notice:
+def make_hello_message(pid: int | None = None, *, session_id: int | None = None, exe_name: str | None = None) -> IpcMessage:
+def make_status_message(status: StatusSnapshot | Mapping[str, Any]) -> IpcMessage:
+def make_notice_message(notice: Notice, *, notice_id: str | None = None, source: str | None = None, subject: str | None = None, ts: int | None = None) -> IpcMessage:
+def make_request_time_message(*, minutes: int | None = None, reason: str | None = None, kind: str = 'more_time', subject: str | None = None) -> IpcMessage:
+def make_ack_notice_message(*, notice_id: str | None = None, action: Literal['acked', 'dismissed'] = 'acked', notice_version: str | None = None) -> IpcMessage:
+def encode_ipc_message(message: IpcMessage | Mapping[str, Any], *, max_bytes: int = MAX_IPC_FRAME_BYTES) -> bytes:
+def decode_ipc_message(frame: bytes | bytearray | memoryview | str, *, max_bytes: int = MAX_IPC_FRAME_BYTES) -> IpcMessage:
+class IpcConnection(Protocol):
+    def send_frame(self, data: bytes) -> None:
+    def recv_frame(self, timeout_sec: float | None = None) -> bytes | None:
+    def close(self) -> None:
+class IpcListener(Protocol):
+    def accept(self, timeout_sec: float | None = None) -> IpcConnection | None:
+    def close(self) -> None:
+class InMemoryConnection:
+    def __init__(self, inbox: queue.Queue[bytes | None], outbox: queue.Queue[bytes | None], *, peer_name: str = 'in-memory') -> None:
+    def closed(self) -> bool:
+    def send_frame(self, data: bytes) -> None:
+    def recv_frame(self, timeout_sec: float | None = None) -> bytes | None:
+    def close(self) -> None:
+def create_in_memory_pair() -> tuple[InMemoryConnection, InMemoryConnection]:
+class InMemoryTransport:
+    def __init__(self) -> None:
+    def listener(self) -> InMemoryListener:
+    def connect(self, timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> InMemoryConnection:
+    def close(self) -> None:
+class InMemoryListener:
+    def __init__(self, transport: InMemoryTransport) -> None:
+    def accept(self, timeout_sec: float | None = None) -> IpcConnection | None:
+    def close(self) -> None:
+class SocketConnection:
+    def __init__(self, sock: socket.socket) -> None:
+    def send_frame(self, data: bytes) -> None:
+    def recv_frame(self, timeout_sec: float | None = None) -> bytes | None:
+    def close(self) -> None:
+class LoopbackSocketTransport:
+    def __init__(self, host: str = '127.0.0.1', port: int = 0) -> None:
+    def address(self) -> tuple[str, int]:
+    def listener(self) -> LoopbackSocketListener:
+    def connect(self, timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> SocketConnection:
+    def accept(self, timeout_sec: float | None = None) -> SocketConnection | None:
+    def close(self) -> None:
+class LoopbackSocketListener:
+    def __init__(self, transport: LoopbackSocketTransport) -> None:
+    def accept(self, timeout_sec: float | None = None) -> IpcConnection | None:
+    def close(self) -> None:
+class Win32PipeConnection:
+    def __init__(self, handle: Any) -> None:
+    def send_frame(self, data: bytes) -> None:
+    def recv_frame(self, timeout_sec: float | None = None) -> bytes | None:
+    def close(self) -> None:
+class Win32NamedPipeListener:
+    def __init__(self, pipe_name: str = PIPE_NAME) -> None:
+    def accept(self, timeout_sec: float | None = None) -> IpcConnection | None:
+    def close(self) -> None:
+def connect_win32_named_pipe(pipe_name: str = PIPE_NAME, timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC) -> Win32PipeConnection:
+class ConnectedTrayClient:
+    client_id: int
+    conn: IpcConnection
+    hello: TrayHello | None = None
+    last_seen_monotonic: float = field(default_factory=time.monotonic)
+class IpcServer:
+    def __init__(self, *, listener_factory: Callable[[], IpcListener] | None = None, pipe_name: str = PIPE_NAME, require_hello: bool = True, on_hello: Callable[[TrayHello], None] | None = None, on_request_time: Callable[[TimeRequestPayload], Mapping[str, Any] | str | None] | None = None, on_ack_notice: Callable[[NoticeAckPayload], None] | None = None, on_get_status: Callable[[], StatusSnapshot | Mapping[str, Any]] | None = None, on_get_requests: Callable[[], Sequence[Mapping[str, Any]]] | None = None, on_open_child_page: Callable[[], Mapping[str, Any]] | None = None) -> None:
+    def client_count(self) -> int:
+    def last_tray_activity_monotonic(self) -> float | None:
+    def connected_hellos(self) -> list[TrayHello]:
+    def start(self) -> None:
+    def stop(self, timeout_sec: float = 2.0) -> None:
+    def publish_status(self, status: StatusSnapshot | Mapping[str, Any]) -> int:
+    def broadcast_notice(self, notice: Notice, *, notice_id: str | None = None, source: str | None = None, subject: str | None = None, ts: int | None = None) -> int:
+class IpcClient:
+    def __init__(self, *, connect_fn: Callable[[float], IpcConnection] | None = None, pipe_name: str = PIPE_NAME, connect_timeout_sec: float = DEFAULT_CONNECT_TIMEOUT_SEC, auto_reconnect: bool = False, reconnect_initial_sec: float = DEFAULT_RECONNECT_INITIAL_SEC, reconnect_max_sec: float = DEFAULT_RECONNECT_MAX_SEC, auto_hello: bool = False, hello_pid: int | None = None, hello_session_id: int | None = None, hello_exe_name: str | None = None, on_status: Callable[[StatusSnapshot], None] | None = None, on_notice: Callable[[Notice, dict[str, Any]], None] | None = None) -> None:
+    def connected(self) -> bool:
+    def latest_status(self) -> StatusSnapshot | None:
+    def connect(self) -> None:
+    def close(self) -> None:
+    def send_message(self, message: IpcMessage | Mapping[str, Any]) -> None:
+    def send_hello(self, pid: int | None = None, *, session_id: int | None = None, exe_name: str | None = None) -> None:
+    def ping(self) -> None:
+    def request_status(self) -> None:
+    def request_time(self, *, minutes: int | None = None, reason: str | None = None, kind: str = 'more_time', subject: str | None = None) -> None:
+    def ack_notice(self, *, notice_id: str | None = None, action: Literal['acked', 'dismissed'] = 'acked', notice_version: str | None = None) -> None:
+    def recv_message(self, timeout_sec: float | None = None) -> IpcMessage | None:
+
 === agent/win/machine.py ===
 CRYPTOGRAPHY_REG_PATH = 'SOFTWARE\\Microsoft\\Cryptography'
 MACHINE_GUID_VALUE_NAME = 'MachineGuid'
@@ -649,3 +831,42 @@ def verify_spki_pins(der_cert: bytes, pins: Sequence[str]) -> bool:
 def verify_peer_spki(peer: Any, pins: Sequence[str]) -> None:
 def build_pinned_ssl_context(ca_file: str | None, pins: Sequence[str] = ()) -> ssl.SSLContext:
 def build_pinned_http_client(config: AgentConfig, *, timeout: float = 15.0, ssl_context: ssl.SSLContext | None = None) -> Any:
+
+=== agent/win/tray.py ===
+DEFAULT_TRAY_PING_INTERVAL_SEC = 15.0
+DEFAULT_TRAY_RECV_TIMEOUT_SEC = 0.25
+MAX_ACTIVE_NOTICES = 50
+class TrayNoticeItem:
+    notice: Notice
+    notice_id: str | None = None
+    source: str | None = None
+    subject: str | None = None
+    ts: int | None = None
+    def from_payload(cls, payload: Mapping[str, Any]) -> TrayNoticeItem:
+class TrayState:
+    running: bool = False
+    connected: bool = False
+    status: StatusSnapshot | None = None
+    notices: tuple[TrayNoticeItem, ...] = field(default_factory=tuple)
+    last_error: str | None = None
+    last_ack_reply: dict[str, Any] | None = None
+    last_requests: tuple[dict[str, Any], ...] = field(default_factory=tuple)
+    last_child_page: dict[str, Any] | None = None
+class TrayController:
+    def __init__(self, *, ipc_client: IpcClient | None = None, client_factory: Callable[[], IpcClient] | None = None, pipe_name: str = PIPE_NAME, server_url: str | None = None, allowed_host: str | None = None, pid: int | None = None, session_id: int | None = None, exe_name: str | None = None, ping_interval_sec: float = DEFAULT_TRAY_PING_INTERVAL_SEC, recv_timeout_sec: float = DEFAULT_TRAY_RECV_TIMEOUT_SEC, auto_reconnect: bool = True, on_status_changed: Callable[[StatusSnapshot], None] | None = None, on_notice: Callable[[TrayNoticeItem], None] | None = None, on_state_changed: Callable[[TrayState], None] | None = None, on_child_page: Callable[[dict[str, Any]], None] | None = None, on_error: Callable[[str], None] | None = None) -> None:
+    def state(self) -> TrayState:
+    def running(self) -> bool:
+    def connected(self) -> bool:
+    def allowed_host(self) -> str | None:
+    def start(self) -> None:
+    def stop(self, timeout_sec: float = 2.0) -> None:
+    def send_hello(self) -> None:
+    def ping(self) -> None:
+    def request_status(self) -> None:
+    def request_time(self, minutes: int | None = None, reason: str | None = None, *, kind: str = 'more_time', subject: str | None = None) -> None:
+    def ack_notice(self, notice_id: str | None = None, *, action: str = 'ack', notice_version: str | None = None) -> None:
+    def clear_notices(self) -> None:
+    def send_child_ack(self, notice_version: str) -> None:
+    def request_requests_list(self) -> None:
+    def open_child_page(self) -> None:
+    def handle_incoming_message(self, msg: IpcMessage) -> None:

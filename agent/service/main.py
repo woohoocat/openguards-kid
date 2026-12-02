@@ -46,6 +46,10 @@ __all__ = [
     "HASH_WAIT_TIMEOUT_SEC",
     "IGNORED_FOREGROUND_EXES",
     "LOCK_RETRY_INTERVAL_MS",
+    "TRAY_LAUNCH_RETRY_INTERVAL_MS",
+    "TRAY_LIVENESS_TIMEOUT_MS",
+    "TRAY_MAX_LAUNCH_ATTEMPTS",
+    "TRAY_RECOVERY_RETRY_INTERVAL_MS",
     "AgentServiceRunner",
     "build_production_runner",
     "main",
@@ -57,6 +61,10 @@ LOCK_RETRY_INTERVAL_MS = 5_000
 HASH_WAIT_TIMEOUT_SEC = 2.0
 BLOCKED_APP_EVENT_THROTTLE_MS = 60_000
 BLOCKED_APP_NOTICE_THROTTLE_MS = 10_000
+TRAY_LIVENESS_TIMEOUT_MS = 90_000
+TRAY_LAUNCH_RETRY_INTERVAL_MS = 30_000
+TRAY_MAX_LAUNCH_ATTEMPTS = 3
+TRAY_RECOVERY_RETRY_INTERVAL_MS = 300_000
 DEFAULT_AGENT_VERSION = "0.1.0"
 
 IGNORED_FOREGROUND_EXES: frozenset[str] = frozenset(
@@ -108,6 +116,12 @@ class AgentServiceRunner:
         store: Store | None = None,
         sync_worker: SyncWorker | None = None,
         ws_client: WsClient | None = None,
+        ipc_server: Any | None = None,
+        dns_host: Any | None = None,
+        tray_launcher: Callable[[], bool] | None = None,
+        on_apply_system_dns: Callable[[], None] | None = None,
+        on_restore_system_dns: Callable[[], None] | None = None,
+        on_stopped_no_tray: Callable[[], None] | None = None,
         hash_executor: Any | None = None,
         own_pids: Collection[int] | None = None,
         own_paths: Collection[str] = (),
@@ -122,6 +136,12 @@ class AgentServiceRunner:
         self._store = store
         self._sync_worker = sync_worker
         self._ws_client = ws_client
+        self._ipc_server = ipc_server
+        self._dns_host = dns_host
+        self._tray_launcher = tray_launcher
+        self._on_apply_system_dns = on_apply_system_dns
+        self._on_restore_system_dns = on_restore_system_dns
+        self._on_stopped_no_tray = on_stopped_no_tray
         self._on_start_hooks = tuple(on_start_hooks)
         self._on_stop_hooks = tuple(on_stop_hooks)
 
@@ -168,10 +188,152 @@ class AgentServiceRunner:
         self._blocked_notice_mono: dict[str, int] = {}
         self._last_decision: Decision | None = None
         self._fast_sha_cache: dict[str, str | None] = {}
+        self._stopped_no_tray: bool = False
+        self._tray_inactive_since_mono_ms: int | None = None
+        self._last_tray_activity_seen: float | None = None
+        self._last_tray_launch_mono_ms: int | None = None
+        self._tray_launch_attempts: int = 0
+        self._stopped_no_tray_since_mono_ms: int | None = None
 
     @property
     def runtime(self) -> Runtime:
         return self._runtime
+
+    @property
+    def stopped_no_tray(self) -> bool:
+        return self._stopped_no_tray
+
+    def _restore_dns(self) -> None:
+        if self._on_restore_system_dns is not None:
+            try:
+                self._on_restore_system_dns()
+            except Exception as exc:
+                logger.warning("on_restore_system_dns failed: %s", type(exc).__name__)
+        if self._dns_host is None:
+            return
+        restore_fn = getattr(self._dns_host, "restore_system_dns", None)
+        if callable(restore_fn):
+            try:
+                restore_fn()
+                return
+            except Exception as exc:
+                logger.warning("dns_host.restore_system_dns failed: %s", type(exc).__name__)
+        stop_fn = getattr(self._dns_host, "stop", None)
+        if callable(stop_fn):
+            try:
+                stop_fn()
+            except Exception as exc:
+                logger.warning("dns_host.stop failed: %s", type(exc).__name__)
+
+    def _resume_dns(self) -> None:
+        if self._dns_host is not None:
+            start_fn = getattr(self._dns_host, "start", None)
+            if callable(start_fn):
+                try:
+                    start_fn()
+                except Exception as exc:
+                    logger.warning("dns_host.start failed: %s", type(exc).__name__)
+        if self._on_apply_system_dns is not None:
+            try:
+                self._on_apply_system_dns()
+            except Exception as exc:
+                logger.warning("on_apply_system_dns failed: %s", type(exc).__name__)
+
+    def _enter_stopped_no_tray(self, mono_now: int) -> None:
+        if not self._stopped_no_tray:
+            logger.warning(
+                "Entering STOPPED_NO_TRAY after %d failed tray launch attempts",
+                self._tray_launch_attempts,
+            )
+        self._stopped_no_tray = True
+        self._stopped_no_tray_since_mono_ms = mono_now
+        self._flush_foreground_session()
+        self._restore_dns()
+        if self._on_stopped_no_tray is not None:
+            try:
+                self._on_stopped_no_tray()
+            except Exception as exc:
+                logger.warning("on_stopped_no_tray failed: %s", type(exc).__name__)
+
+    def check_tray_liveness(
+        self,
+        mono_now: int | None = None,
+        *,
+        session_active: bool | None = None,
+    ) -> bool:
+        """Evaluate tray IPC liveness; launch tray up to 3x/30s or enter STOPPED_NO_TRAY."""
+        if self._ipc_server is None:
+            return True
+
+        now_ms = self._clock.mono_ms() if mono_now is None else int(mono_now)
+        if session_active is None:
+            try:
+                session_active = bool(self._activity_source.session().active)
+            except Exception:
+                session_active = True
+
+        last_ipc_activity = getattr(self._ipc_server, "last_tray_activity_monotonic", None)
+        client_count = int(getattr(self._ipc_server, "client_count", 0))
+
+        if last_ipc_activity is not None and last_ipc_activity != self._last_tray_activity_seen:
+            self._last_tray_activity_seen = last_ipc_activity
+            self._tray_inactive_since_mono_ms = None
+            self._tray_launch_attempts = 0
+            self._last_tray_launch_mono_ms = None
+            if self._stopped_no_tray:
+                self._stopped_no_tray = False
+                self._stopped_no_tray_since_mono_ms = None
+                self._resume_dns()
+            return True
+
+        if client_count > 0 and self._tray_inactive_since_mono_ms is None:
+            self._tray_inactive_since_mono_ms = now_ms
+            return True
+
+        if not session_active:
+            self._tray_inactive_since_mono_ms = None
+            return not self._stopped_no_tray
+
+        if self._stopped_no_tray:
+            if (
+                self._stopped_no_tray_since_mono_ms is not None
+                and now_ms - self._stopped_no_tray_since_mono_ms >= TRAY_RECOVERY_RETRY_INTERVAL_MS
+            ):
+                self._stopped_no_tray = False
+                self._stopped_no_tray_since_mono_ms = None
+                self._tray_launch_attempts = 0
+                self._last_tray_launch_mono_ms = None
+                self._tray_inactive_since_mono_ms = now_ms - TRAY_LIVENESS_TIMEOUT_MS
+            else:
+                return False
+
+        if self._tray_inactive_since_mono_ms is None:
+            self._tray_inactive_since_mono_ms = now_ms
+            return True
+
+        if now_ms - self._tray_inactive_since_mono_ms < TRAY_LIVENESS_TIMEOUT_MS:
+            return True
+
+        if self._tray_launch_attempts < TRAY_MAX_LAUNCH_ATTEMPTS:
+            if (
+                self._last_tray_launch_mono_ms is None
+                or now_ms - self._last_tray_launch_mono_ms >= TRAY_LAUNCH_RETRY_INTERVAL_MS
+            ):
+                self._tray_launch_attempts += 1
+                self._last_tray_launch_mono_ms = now_ms
+                if self._tray_launcher is not None:
+                    try:
+                        self._tray_launcher()
+                    except Exception as exc:
+                        logger.warning(
+                            "Tray launch attempt %d failed: %s",
+                            self._tray_launch_attempts,
+                            type(exc).__name__,
+                        )
+            return True
+
+        self._enter_stopped_no_tray(now_ms)
+        return False
 
     def _is_ignored_exe(self, exe_name: str | None) -> bool:
         if not exe_name:
@@ -275,6 +437,8 @@ class AgentServiceRunner:
 
     def scan_processes(self, mono_now: int | None = None) -> None:
         """Scan running processes and enforce app allow/block rules (AGENT_SPEC §5)."""
+        if self._stopped_no_tray:
+            return
         if not self._runtime.enrolled or self._runtime.revoked:
             return
         policy = self._runtime.policy
@@ -328,6 +492,9 @@ class AgentServiceRunner:
                 sess = self._activity_source.session()
             except Exception as exc:
                 logger.warning("Session probe failed: %s", type(exc).__name__)
+                return None
+
+            if not self.check_tray_liveness(mono_now, session_active=sess.active) or self._stopped_no_tray:
                 return None
 
             try:
