@@ -1,0 +1,148 @@
+{% extends "child/base.html" %}
+
+{% block content %}
+<section class="child-hero" aria-label="Lời chào">
+  <div class="child-hero-art" aria-hidden="true">
+    <svg width="72" height="72" viewBox="0 0 72 72">
+      <circle cx="36" cy="36" r="34" fill="#e0f2f1"/>
+      <path d="M36 12L18 19v15c0 12.2 7.7 23.4 18 26.5C46.3 57.4 54 46.2 54 34V19L36 12z" fill="#0e6a6a"/>
+      <circle cx="36" cy="34" r="10" fill="#ffffff"/>
+      <path d="M36 28v7l5 3" stroke="#0e6a6a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <circle cx="29" cy="23" r="1.5" fill="#a7f3d0"/>
+      <circle cx="43" cy="23" r="1.5" fill="#a7f3d0"/>
+    </svg>
+  </div>
+  <div class="child-hero-text">
+    <h1>Chào {{ display_name }}!</h1>
+    <p class="child-subtitle">
+      {% if period == 'week' %}
+        Thời gian sử dụng của em từ ngày {{ from_date_vi }} đến {{ to_date_vi }} (múi giờ {{ timezone }}).
+      {% else %}
+        Thời gian sử dụng của em trong ngày {{ to_date_vi }} (múi giờ {{ timezone }}).
+      {% endif %}
+    </p>
+  </div>
+</section>
+
+<nav class="child-period-switch" aria-label="Chọn khoảng thời gian">
+  <a href="/child?period=day" class="child-pill{% if period == 'day' %} is-active{% endif %}">Hôm nay</a>
+  <a href="/child?period=week" class="child-pill{% if period == 'week' %} is-active{% endif %}">7 ngày qua</a>
+</nav>
+
+<section class="child-summary-grid" aria-label="Tóm tắt sử dụng">
+  <div class="child-stat-card">
+    <span class="child-stat-label">Tổng thời gian sử dụng</span>
+    <strong class="child-stat-value">{{ total_usage_text }}</strong>
+  </div>
+  <div class="child-stat-card">
+    <span class="child-stat-label">Số lần ứng dụng bị chặn</span>
+    <strong class="child-stat-value">{{ blocked_apps }}</strong>
+  </div>
+  <div class="child-stat-card">
+    <span class="child-stat-label">Số lần trang web bị chặn</span>
+    <strong class="child-stat-value">{{ blocked_domains }}</strong>
+  </div>
+</section>
+
+<section class="child-card">
+  <h2>Biểu đồ thời gian dùng máy</h2>
+  {% if chart_bars %}
+    <svg class="child-chart" viewBox="0 0 320 165" role="img" aria-label="Biểu đồ thời gian sử dụng theo ngày">
+      <line x1="0" y1="140" x2="320" y2="140" class="child-chart-axis"/>
+      {% for bar in chart_bars %}
+        <rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.width }}" height="{{ bar.height }}" rx="4" class="child-chart-bar">
+          <title>{{ bar.date }}: {{ bar.usage_sec | duration }}</title>
+        </rect>
+        <text x="{{ bar.label_x }}" y="156" text-anchor="middle" class="child-chart-label">{{ bar.label }}</text>
+      {% endfor %}
+    </svg>
+  {% else %}
+    <p class="muted">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+
+<section class="child-card">
+  <h2>Top 10 ứng dụng đã dùng</h2>
+  {% if top_apps %}
+    <ul class="child-rank-list">
+      {% for app in top_apps %}
+        <li class="child-rank-item">
+          <span class="child-rank-name">{{ app.subject }}</span>
+          <span class="child-rank-meta">{{ app.duration_text }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+
+<section class="child-card">
+  <h2>Top 10 trang web đã truy cập</h2>
+  {% if top_domains %}
+    <ul class="child-rank-list">
+      {% for site in top_domains %}
+        <li class="child-rank-item">
+          <span class="child-rank-name">{{ site.subject }}</span>
+          <span class="child-rank-meta">{{ site.count }} lần</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+
+<section class="child-card">
+  <h2>Thiết bị của em</h2>
+  {% if devices %}
+    <ul class="child-device-list">
+      {% for dev in devices %}
+        <li class="child-device-item">
+          <div class="child-device-head">
+            <strong class="child-device-name">{{ dev.device_name }}</strong>
+            <div class="child-device-badges">
+              {% if dev.online %}
+                <span class="badge badge-ok">Đang kết nối</span>
+              {% else %}
+                <span class="badge badge-off">Chưa kết nối</span>
+              {% endif %}
+              {% if dev.locked %}
+                <span class="badge badge-warn">Đang khóa</span>
+              {% endif %}
+            </div>
+          </div>
+          <p class="child-device-quota">Thời gian hôm nay: <strong>{{ dev.quota_text }}</strong></p>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+
+<section class="child-card">
+  <h2>Yêu cầu của em</h2>
+  {% if requests %}
+    <ul class="child-request-list">
+      {% for req in requests %}
+        <li class="child-request-item">
+          <div class="child-request-head">
+            <strong>{{ req.kind_label }}</strong>
+            <span class="child-status-badge">{{ req.status_label }}</span>
+          </div>
+          {% if req.subject %}
+            <p class="child-request-subject">Mục yêu cầu: <code>{{ req.subject }}</code></p>
+          {% endif %}
+          <p class="child-request-time muted">Lúc {{ req.time }}</p>
+          {% if req.response_note %}
+            <p class="child-request-note">Lời nhắn của ba mẹ: {{ req.response_note }}</p>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+{% endblock %}

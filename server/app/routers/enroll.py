@@ -43,8 +43,7 @@ def _invalid_token() -> ApiError:
 
 
 def _device_revoked() -> ApiError:
-    # Same status, code and message as get_current_device in app.deps (CONTRACT §7f, §8).
-    return ApiError(401, "device_revoked", "device has been revoked")
+    return ApiError(401, "device_revoked", "Thiết bị đã bị thu hồi")
 
 
 @router.post("/enroll", status_code=201)

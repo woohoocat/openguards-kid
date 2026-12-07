@@ -439,6 +439,8 @@ class Command(CommandBody):
 _RESULT_STATUSES = frozenset(
     {CommandStatus.APPLIED, CommandStatus.REJECTED, CommandStatus.EXPIRED}
 )
+_INT64_MAX = 2**63 - 1
+NonNegInt64 = Annotated[int, Field(strict=True, ge=0, le=_INT64_MAX)]
 
 
 class CommandResult(_Wire):
@@ -454,8 +456,8 @@ class CommandResult(_Wire):
 
 
 class HeartbeatRequest(_Wire):
-    policy_version: NonNegInt
-    quota_used_sec: NonNegInt
+    policy_version: NonNegInt64
+    quota_used_sec: NonNegInt64
     locked: StrictBool
     agent_version: Annotated[str, StringConstraints(min_length=1)]
     command_results: tuple[CommandResult, ...]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -96,6 +96,8 @@ def list_commands(
     device_id: str,
     db: DbSession,
     parent: Annotated[Parent, Depends(get_current_parent)],
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
 ) -> list[dict[str, Any]]:
     """Commands of one of the caller's devices, newest first."""
     device = get_owned_device(db, parent.parent_id, device_id)
@@ -106,6 +108,8 @@ def list_commands(
         select(CommandRow)
         .where(CommandRow.device_id == device.device_id)
         .order_by(CommandRow.issued_at.desc(), CommandRow.command_id.desc())
+        .limit(limit)
+        .offset(offset)
     )
     return [
         {

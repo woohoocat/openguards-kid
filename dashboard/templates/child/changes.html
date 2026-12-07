@@ -1,0 +1,76 @@
+{% extends "child/base.html" %}
+
+{% block content %}
+<section class="child-hero">
+  <div class="child-hero-text">
+    <h1 class="child-title">Lịch sử thay đổi</h1>
+    <p class="child-subtitle">
+      Xin chào <strong>{{ display_name }}</strong>! Mỗi khi bố mẹ tạo hoặc cập nhật quy tắc cho em, hệ thống đều ghi lại ở đây để rõ ràng và minh bạch.
+    </p>
+    <p class="child-meta">
+      Múi giờ: <strong>{{ timezone }}</strong> · Tổng số lần thay đổi: <strong>{{ total }}</strong>
+    </p>
+  </div>
+  <div class="child-hero-art" aria-hidden="true">
+    <svg class="child-illustration" width="96" height="96" viewBox="0 0 96 96">
+      <circle cx="48" cy="48" r="44" fill="#e6f4f1"/>
+      <circle cx="48" cy="48" r="28" fill="#ffffff" stroke="#0e6a6a" stroke-width="3"/>
+      <line x1="48" y1="32" x2="48" y2="48" stroke="#0e6a6a" stroke-width="3.5" stroke-linecap="round"/>
+      <line x1="48" y1="48" x2="60" y2="55" stroke="#f59e0b" stroke-width="3.5" stroke-linecap="round"/>
+      <circle cx="48" cy="48" r="3.5" fill="#0e6a6a"/>
+    </svg>
+  </div>
+</section>
+
+<section class="child-card" aria-labelledby="sec-changes-title">
+  <h2 id="sec-changes-title" class="child-section-title">Các lần thay đổi quy tắc</h2>
+
+  {% if items %}
+    <div class="child-change-list">
+      {% for item in items %}
+        <article class="child-change-item">
+          <div class="child-change-header">
+            <strong class="child-change-action">{{ item.action_label }}</strong>
+            <span class="child-change-time">{{ item.time_text }}</span>
+          </div>
+          <p class="child-change-meta">
+            Người thực hiện: <strong>{{ item.actor_label }}</strong> · Địa chỉ IP: <code>{{ item.ip_text }}</code>
+          </p>
+
+          <div class="child-diff-grid">
+            <div class="child-diff-box">
+              <h3 class="child-diff-title">Trước khi đổi</h3>
+              {% if item.old_text is not none %}
+                <pre class="child-code-block">{{ item.old_text }}</pre>
+              {% else %}
+                <p class="child-empty">Chưa có dữ liệu</p>
+              {% endif %}
+            </div>
+
+            <div class="child-diff-box">
+              <h3 class="child-diff-title">Sau khi đổi</h3>
+              {% if item.new_text is not none %}
+                <pre class="child-code-block">{{ item.new_text }}</pre>
+              {% else %}
+                <p class="child-empty">Chưa có dữ liệu</p>
+              {% endif %}
+            </div>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+
+    <nav class="child-pagination" aria-label="Phân trang lịch sử thay đổi">
+      {% if has_prev %}
+        <a class="child-page-link" href="/child/changes?page={{ current_page - 1 }}">Trang trước</a>
+      {% endif %}
+      <span class="child-page-info">Trang {{ current_page }} / {{ total_pages }}</span>
+      {% if has_next %}
+        <a class="child-page-link" href="/child/changes?page={{ current_page + 1 }}">Trang sau</a>
+      {% endif %}
+    </nav>
+  {% else %}
+    <p class="child-empty">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+{% endblock %}

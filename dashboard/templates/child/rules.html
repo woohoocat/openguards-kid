@@ -1,0 +1,215 @@
+{% extends "child/base.html" %}
+
+{% block content %}
+<section class="child-hero">
+  <div class="child-hero-text">
+    <h1 class="child-title">Quy tắc của em</h1>
+    <p class="child-subtitle">
+      Xin chào <strong>{{ display_name }}</strong>! Đây là những quy tắc đang áp dụng cho em để em dùng máy tính và internet an toàn, vui vẻ.
+    </p>
+    <p class="child-meta">
+      Phiên bản quy tắc: <strong>v{{ version }}</strong> · Múi giờ: <strong>{{ timezone }}</strong>
+    </p>
+  </div>
+  <div class="child-hero-art" aria-hidden="true">
+    <svg class="child-illustration" width="96" height="96" viewBox="0 0 96 96">
+      <circle cx="48" cy="48" r="44" fill="#e6f4f1"/>
+      <rect x="26" y="20" width="44" height="56" rx="6" fill="#ffffff" stroke="#0e6a6a" stroke-width="3"/>
+      <line x1="35" y1="34" x2="61" y2="34" stroke="#0e6a6a" stroke-width="3" stroke-linecap="round"/>
+      <line x1="35" y1="46" x2="61" y2="46" stroke="#4a908a" stroke-width="3" stroke-linecap="round"/>
+      <line x1="35" y1="58" x2="52" y2="58" stroke="#4a908a" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="66" cy="64" r="14" fill="#f59e0b" stroke="#ffffff" stroke-width="2.5"/>
+      <path d="M61 64l3.5 3.5 7-7" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </div>
+</section>
+
+<section class="child-card" aria-labelledby="sec-time-title">
+  <h2 id="sec-time-title" class="child-section-title">1. Thời gian sử dụng</h2>
+  <p class="child-lead">
+    Mỗi ngày em có thời gian chơi và học theo mức quy định dưới đây nhé.
+  </p>
+
+  <div class="child-stat-grid">
+    <div class="child-stat-box">
+      <span class="child-stat-label">Ngày thường (Thứ Hai – Thứ Sáu)</span>
+      <strong class="child-stat-value">{{ weekday_quota_text }}</strong>
+    </div>
+    <div class="child-stat-box">
+      <span class="child-stat-label">Cuối tuần (Thứ Bảy – Chủ nhật)</span>
+      <strong class="child-stat-value">{{ weekend_quota_text }}</strong>
+    </div>
+    <div class="child-stat-box">
+      <span class="child-stat-label">Thời gian ân hạn khi hết giờ</span>
+      <strong class="child-stat-value">{{ grace_sec }} giây</strong>
+    </div>
+    <div class="child-stat-box">
+      <span class="child-stat-label">Tạm nghỉ khi không thao tác</span>
+      <strong class="child-stat-value">{{ idle_timeout_min }} phút</strong>
+    </div>
+  </div>
+
+  <h3 class="child-subsection-title">Ngân sách theo nhóm</h3>
+  {% if group_budgets %}
+    <ul class="child-list">
+      {% for item in group_budgets %}
+        <li class="child-list-item">
+          <span>{{ item.label }}</span>
+          <strong class="child-badge">{{ item.budget_text }}</strong>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="child-empty">Chưa có dữ liệu</p>
+  {% endif %}
+
+  <h3 class="child-subsection-title">Lịch cho phép trong tuần (mỗi ô là 30 phút)</h3>
+  <p class="child-hint">Ô có dấu ✓ là khung giờ em được phép sử dụng thiết bị.</p>
+  <div class="child-table-wrap">
+    <table class="child-table child-schedule-table">
+      <thead>
+        <tr>
+          <th scope="col">Khung giờ</th>
+          {% for _full_name, short_name in time_days %}
+            <th scope="col">{{ short_name }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in schedule_rows %}
+          <tr>
+            <th scope="row" class="child-slot-label">{{ row.label }}</th>
+            {% for cell in row.cells %}
+              <td class="child-slot-cell{% if cell.checked %} is-allowed{% endif %}" aria-label="{{ cell.aria }}">
+                {% if cell.checked %}✓{% else %}·{% endif %}
+              </td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="child-card" aria-labelledby="sec-apps-title">
+  <h2 id="sec-apps-title" class="child-section-title">2. Ứng dụng</h2>
+  <p class="child-lead">
+    Chế độ hiện tại: <strong>{{ app_mode_label }}</strong>.
+  </p>
+
+  {% if app_rules %}
+    <div class="child-table-wrap">
+      <table class="child-table">
+        <thead>
+          <tr>
+            <th scope="col">Ứng dụng</th>
+            <th scope="col">Nhóm</th>
+            <th scope="col">Quy định</th>
+            <th scope="col">Nguồn</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rule in app_rules %}
+            <tr>
+              <td><strong>{{ rule.name }}</strong></td>
+              <td>{{ rule.category_label }}</td>
+              <td>{{ rule.action_label }}</td>
+              <td>{{ rule.source_label }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="child-empty">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+
+<section class="child-card" aria-labelledby="sec-web-title">
+  <h2 id="sec-web-title" class="child-section-title">3. Trang web và nhóm nội dung</h2>
+
+  <p class="child-lead">
+    Tìm kiếm an toàn (SafeSearch):
+    {% if safesearch %}
+      <strong class="child-status-on">Đang bật</strong>
+    {% else %}
+      <strong class="child-status-off">Đang tắt</strong>
+    {% endif %}
+  </p>
+
+  <h3 class="child-subsection-title">Quy định theo nhóm nội dung</h3>
+  {% if category_rules %}
+    <ul class="child-list">
+      {% for cat in category_rules %}
+        <li class="child-list-item">
+          <span>{{ cat.label }}</span>
+          <strong class="child-badge">{{ cat.action_label }}</strong>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="child-empty">Chưa có dữ liệu</p>
+  {% endif %}
+
+  <h3 class="child-subsection-title">Địa chỉ trang web do bố mẹ quy định</h3>
+  {% if parent_domains %}
+    <div class="child-table-wrap">
+      <table class="child-table">
+        <thead>
+          <tr>
+            <th scope="col">Địa chỉ web</th>
+            <th scope="col">Nhóm</th>
+            <th scope="col">Quy định</th>
+            <th scope="col">Trang con</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for dom in parent_domains %}
+            <tr>
+              <td><strong>{{ dom.domain }}</strong></td>
+              <td>{{ dom.category_label }}</td>
+              <td>{{ dom.action_label }}</td>
+              <td>{% if dom.subdomains %}Có{% else %}Không{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="child-empty">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+
+<section class="child-card" aria-labelledby="sec-allow-title">
+  <h2 id="sec-allow-title" class="child-section-title">4. Địa chỉ luôn được mở (miễn chặn)</h2>
+  <p class="child-lead">
+    Các địa chỉ dưới đây luôn mở được để em học tập và tìm kiếm hỗ trợ an toàn. Hai địa chỉ cố định này luôn bật và không thể tắt.
+  </p>
+
+  <h3 class="child-subsection-title">Địa chỉ cố định luôn mở</h3>
+  <ul class="child-list">
+    <li class="child-list-item">
+      <span><strong>tongdai111.vn</strong> — Tổng đài Quốc gia Bảo vệ Trẻ em 111</span>
+      <strong class="child-badge">Luôn mở</strong>
+    </li>
+    <li class="child-list-item">
+      <span><strong>moet.gov.vn</strong> — Bộ Giáo dục và Đào tạo</span>
+      <strong class="child-badge">Luôn mở</strong>
+    </li>
+  </ul>
+
+  <h3 class="child-subsection-title">Địa chỉ do bố mẹ thêm</h3>
+  {% if parent_always_allow %}
+    <ul class="child-list">
+      {% for host in parent_always_allow %}
+        <li class="child-list-item">
+          <span><strong>{{ host }}</strong></span>
+          <strong class="child-badge">Được phép</strong>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="child-empty">Chưa có dữ liệu</p>
+  {% endif %}
+</section>
+{% endblock %}

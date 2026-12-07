@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from app import clock
 from app.deps import (
@@ -18,8 +18,19 @@ from app.deps import (
     get_current_parent,
     require_csrf,
 )
-from app.models.tables import Child, Device, PairingCode, Parent, RefreshToken
-from app.security import new_pairing_code, sha256_hex
+from app.models.tables import (
+    Child,
+    ChildRequest,
+    CommandRow,
+    Device,
+    EventRow,
+    IngestedBatch,
+    PairingCode,
+    Parent,
+    PolicyRow,
+    RefreshToken,
+)
+from app.security import new_pairing_code, sha256_hex, verify_password
 from app.services.audit import write_audit
 from app.services.ownership import get_owned_child, get_owned_device
 from app.services.policy_service import create_policy_version
@@ -34,6 +45,10 @@ class CreateChildRequest(BaseModel):
     age_group: Literal["6_11"] = "6_11"  # §7b: only "6_11" is allowed in v1
 
 
+class DeleteChildRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=1024)
+
+
 @router.post("/children", status_code=201)
 def create_child(
     body: CreateChildRequest,
@@ -44,6 +59,7 @@ def create_child(
     _csrf: Annotated[None, Depends(require_csrf)],
 ) -> dict[str, Any]:
     now = clock.now_ms()
+    ip = client_ip(request)
     child = Child(
         child_id=str(uuid.uuid4()),
         parent_id=parent.parent_id,
@@ -60,7 +76,17 @@ def create_child(
             created_by=parent.parent_id,
             private_key_b64u=settings.signing_private_key_b64u,
             now_ms=now,
-            ip=client_ip(request),
+            ip=ip,
+        )
+        write_audit(
+            db,
+            actor_type="parent",
+            actor_id=parent.parent_id,
+            action="child_created",
+            target_type="child",
+            target_id=child.child_id,
+            ip=ip,
+            new={"display_name": child.display_name, "age_group": child.age_group},
         )
         db.commit()
     except Exception:
@@ -151,32 +177,56 @@ def create_pairing_code(
     return {"code": code, "expires_at": expires_at}
 
 
-@router.delete("/devices/{device_id}", status_code=204)
-def revoke_device(
-    device_id: str,
+@router.delete("/children/{child_id}", status_code=204)
+def delete_child(
+    child_id: str,
+    body: DeleteChildRequest,
     request: Request,
     db: DbSession,
     parent: Annotated[Parent, Depends(get_current_parent)],
     _csrf: Annotated[None, Depends(require_csrf)],
 ) -> Response:
-    device = get_owned_device(db, parent.parent_id, device_id)
-    now = clock.now_ms()
-    if device.revoked_at is None:
-        device.revoked_at = now
+    child = get_owned_child(db, parent.parent_id, child_id)
+    ip = client_ip(request)
+    if not verify_password(parent.password_hash, body.password):
         write_audit(
             db,
             actor_type="parent",
             actor_id=parent.parent_id,
-            action="device_revoked",
-            target_type="device",
-            target_id=device.device_id,
-            ip=client_ip(request),
-            new={"child_id": device.child_id, "revoked_at": now},
+            action="child_delete_denied",
+            target_type="child",
+            target_id=child.child_id,
+            ip=ip,
         )
-    db.execute(
-        update(RefreshToken)
-        .where(RefreshToken.device_id == device.device_id, RefreshToken.revoked_at.is_(None))
-        .values(revoked_at=now)
+        db.commit()
+        raise ApiError(401, "invalid_credentials", "Mật khẩu không đúng")
+
+    device_ids = list(
+        db.scalars(select(Device.device_id).where(Device.child_id == child.child_id))
     )
-    db.commit()
+    try:
+        db.execute(delete(EventRow).where(EventRow.child_id == child.child_id))
+        if device_ids:
+            db.execute(delete(IngestedBatch).where(IngestedBatch.device_id.in_(device_ids)))
+            db.execute(delete(CommandRow).where(CommandRow.device_id.in_(device_ids)))
+        db.execute(delete(ChildRequest).where(ChildRequest.child_id == child.child_id))
+        if device_ids:
+            db.execute(delete(RefreshToken).where(RefreshToken.device_id.in_(device_ids)))
+        db.execute(delete(PairingCode).where(PairingCode.child_id == child.child_id))
+        db.execute(delete(Device).where(Device.child_id == child.child_id))
+        db.execute(delete(PolicyRow).where(PolicyRow.child_id == child.child_id))
+        db.execute(delete(Child).where(Child.child_id == child.child_id))
+        write_audit(
+            db,
+            actor_type="parent",
+            actor_id=parent.parent_id,
+            action="child_deleted",
+            target_type="child",
+            target_id=child.child_id,
+            ip=ip,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return Response(status_code=204)

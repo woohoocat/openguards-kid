@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title | default('Mở lại từ khay hệ thống') }} — OpenGuard Kids</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="child-body">
+  <header class="child-topbar">
+    <span class="child-brand">
+      <svg class="child-brand-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z" fill="#0e6a6a"/>
+        <circle cx="12" cy="11" r="3.5" fill="#ffffff"/>
+      </svg>
+      <span>OpenGuard Kids — Góc của em</span>
+    </span>
+  </header>
+
+  <main class="child-page">
+    <section class="child-card child-empty-card">
+      <div class="child-empty-art" aria-hidden="true">
+        <svg width="96" height="96" viewBox="0 0 96 96">
+          <circle cx="48" cy="48" r="44" fill="#e0f2f1"/>
+          <rect x="22" y="26" width="52" height="36" rx="6" fill="#0e6a6a"/>
+          <rect x="27" y="31" width="42" height="26" rx="3" fill="#ffffff"/>
+          <path d="M40 62h16l3 7H37l3-7z" fill="#0e6a6a"/>
+          <path d="M48 37L39 40.5v6.5c0 5.2 3.3 10 9 11.4 5.7-1.4 9-6.2 9-11.4v-6.5L48 37z" fill="#14b8a6"/>
+          <circle cx="48" cy="46" r="2.5" fill="#ffffff"/>
+          <circle cx="63" cy="52" r="4" fill="#f59e0b"/>
+        </svg>
+      </div>
+      <h1>{{ title | default('Mở lại từ khay hệ thống') }}</h1>
+      {% if custom_message %}
+        <p class="child-empty-text">{{ custom_message }}</p>
+      {% else %}
+        <p class="child-empty-text">Phiên xem đã hết hạn hoặc chưa được mở từ máy của em. Hãy bấm vào biểu tượng OpenGuard Kids ở khay hệ thống (góc dưới màn hình) và chọn 'Hôm nay em đã dùng gì' để mở lại nhé!</p>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

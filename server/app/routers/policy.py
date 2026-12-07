@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -132,11 +132,17 @@ def policy_history(
     child_id: str,
     db: DbSession,
     parent: Annotated[Parent, Depends(get_current_parent)],
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
 ) -> list[dict[str, Any]]:
     """Policy versions of one of the caller's children, newest first."""
     child = get_owned_child(db, parent.parent_id, child_id)
     rows = db.scalars(
-        select(PolicyRow).where(PolicyRow.child_id == child.child_id).order_by(PolicyRow.version.desc())
+        select(PolicyRow)
+        .where(PolicyRow.child_id == child.child_id)
+        .order_by(PolicyRow.version.desc())
+        .limit(limit)
+        .offset(offset)
     )
     return [
         {

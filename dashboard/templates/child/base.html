@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title | default('Góc của em') }} — OpenGuard Kids</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="child-body">
+  <header class="child-topbar">
+    <span class="child-brand">
+      <svg class="child-brand-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z" fill="#0e6a6a"/>
+        <circle cx="12" cy="11" r="3.5" fill="#ffffff"/>
+      </svg>
+      <span>OpenGuard Kids — Góc của em</span>
+    </span>
+    <nav class="child-nav" aria-label="Điều hướng của em">
+      <a href="/child" class="child-nav-link{% if active_nav == 'today' %} is-active{% endif %}">Hôm nay em đã dùng gì</a>
+      <a href="/child/rules" class="child-nav-link{% if active_nav == 'rules' %} is-active{% endif %}">Quy tắc của em</a>
+      <a href="/child/changes" class="child-nav-link{% if active_nav == 'changes' %} is-active{% endif %}">Lịch sử thay đổi</a>
+    </nav>
+  </header>
+
+  <main class="child-page">
+    {% block content %}{% endblock %}
+  </main>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,74 @@
+=== server/app/web/pages.py ===
+REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
+DASHBOARD_DIR: Final[Path] = REPO_ROOT / 'dashboard'
+TEMPLATES_DIR: Final[Path] = DASHBOARD_DIR / 'templates'
+STATIC_DIR: Final[Path] = DASHBOARD_DIR / 'static'
+SECURITY_HEADERS: Final[dict[str, str]] = {'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff'}
+CONNECTED_WINDOW_MS: Final[int] = 180000
+def apply_security_headers(response: Response) -> Response:
+def current_parent_or_none(request: Request, db: Session) -> Parent | None:
+def render(request: Request, template_name: str, context: dict[str, Any] | None = None, *, status_code: int = 200) -> HTMLResponse:
+def redirect_to_login() -> RedirectResponse:
+def build_child_view(db: Session, child: dict[str, Any], now: int) -> dict[str, Any]:
+def login_page(request: Request, db: DbDep) -> HTMLResponse:
+def index_page(request: Request, db: DbDep) -> Response:
+def devices_partial(child_id: str, request: Request, db: DbDep) -> Response:
+def privacy_page(request: Request, db: DbDep) -> HTMLResponse:
+REPORT_PERIODS: Final[tuple[str, ...]] = ('day', 'week')
+REPORT_REQUEST_LIMIT: Final[int] = 20
+DATE_PATTERN: Final[re.Pattern[str]] = re.compile('^\\d{4}-\\d{2}-\\d{2}$')
+INVALID_REPORT_MESSAGE: Final[str] = 'Khoảng thời gian hoặc ngày không hợp lệ. Hãy chọn một ngày hoặc 7 ngày, và nhập ngày theo dạng năm-tháng-ngày.'
+REQUEST_KIND_LABELS: Final[dict[str, str]] = {'more_time': 'Xin thêm thời gian', 'unblock_site': 'Xin mở chặn'}
+REQUEST_STATUS_LABELS: Final[dict[str, str]] = {'pending': 'Đang chờ', 'approved': 'Đã chấp thuận', 'denied': 'Đã từ chối'}
+CHART_WIDTH: Final[int] = 320
+CHART_BASELINE: Final[int] = 140
+CHART_MAX_BAR: Final[int] = 120
+CHART_MAX_BAR_WIDTH: Final[int] = 64
+def format_duration(seconds: int | None) -> str:
+def format_date_vi(iso_date: str) -> str:
+def parse_report_query(period: str | None, date: str | None) -> tuple[str, str | None] | None:
+def build_chart(days: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def build_request_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]:
+def build_report_context(db: Session, parent: Parent, child_id: str, period: str | None, date: str | None) -> dict[str, Any]:
+def reports_index(request: Request, db: DbDep) -> Response:
+def report_page(child_id: str, request: Request, db: DbDep, period: str | None = None, date: str | None = None) -> Response:
+def report_partial(child_id: str, request: Request, db: DbDep, period: str | None = None, date: str | None = None) -> Response:
+TIME_DAYS: Final[tuple[tuple[str, str], ...]] = (('Thứ Hai', 'T2'), ('Thứ Ba', 'T3'), ('Thứ Tư', 'T4'), ('Thứ Năm', 'T5'), ('Thứ Sáu', 'T6'), ('Thứ Bảy', 'T7'), ('Chủ nhật', 'CN'))
+SLOTS_PER_DAY: Final[int] = 48
+CATEGORY_LABELS: Final[dict[str, str]] = {'education': 'Học tập', 'entertainment': 'Giải trí', 'social': 'Mạng xã hội', 'games': 'Trò chơi', 'inappropriate': 'Không phù hợp', 'uncategorized': 'Chưa phân loại'}
+def slot_label(index: int) -> str:
+def build_schedule_rows(schedule: list[str]) -> list[dict[str, Any]]:
+def build_time_rules_context(db: Session, parent: Parent, child_id: str) -> dict[str, Any]:
+def rules_index(request: Request, db: DbDep) -> Response:
+def rules_time_page(child_id: str, request: Request, db: DbDep) -> Response:
+ACTION_LABELS: Final[dict[str, str]] = {'allow': 'Cho phép', 'block': 'Chặn'}
+ALWAYS_ALLOWED_FIXED: Final[tuple[str, ...]] = ('tongdai111.vn', 'moet.gov.vn')
+SHA_SHORT_LEN: Final[int] = 8
+def build_web_rules_context(db: Session, parent: Parent, child_id: str) -> dict[str, Any]:
+def rules_web_index(request: Request, db: DbDep) -> Response:
+def rules_web_page(child_id: str, request: Request, db: DbDep) -> Response:
+REQUEST_HISTORY_LIMIT: Final[int] = 20
+DEFAULT_TIMEZONE: Final[str] = 'UTC'
+def child_timezone(db: Session, child_id: str) -> str:
+def build_decision_rows(db: Session, items: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
+def build_requests_context(db: Session, parent: Parent) -> dict[str, Any]:
+def requests_page(request: Request, db: DbDep) -> Response:
+def requests_partial(request: Request, db: DbDep) -> Response:
+AUDIT_DEFAULT_TIMEZONE: Final[str] = 'Asia/Ho_Chi_Minh'
+AUDIT_TIME_FORMAT: Final[str] = '%d/%m/%Y %H:%M:%S'
+AUDIT_PAGE_CAP: Final[int] = 10 ** 18
+AUDIT_ACTOR_LABELS: Final[dict[str, str]] = {'parent': 'Phụ huynh', 'device': 'Thiết bị', 'system': 'Hệ thống'}
+AUDIT_TARGET_LABELS: Final[dict[str, str]] = {'parent': 'Tài khoản phụ huynh', 'child': 'Hồ sơ của trẻ', 'device': 'Thiết bị', 'policy': 'Chính sách'}
+AUDIT_ACTION_LABELS: Final[dict[str, str]] = {'register': 'Đăng ký tài khoản', 'login_success': 'Đăng nhập thành công', 'login_failed': 'Đăng nhập thất bại', 'logout': 'Đăng xuất', 'consent_pairing_code_created': 'Đồng ý và tạo mã ghép nối', 'device_enrolled': 'Thiết bị được ghép nối', 'device_revoked': 'Thu hồi thiết bị', 'command_issued': 'Gửi lệnh tới thiết bị', 'request_decided': 'Quyết định yêu cầu của trẻ', 'policy_created': 'Tạo chính sách', 'policy_updated': 'Cập nhật chính sách', 'policy_reissued': 'Gia hạn chính sách', 'purge_denied': 'Từ chối yêu cầu xóa dữ liệu', 'child_data_purged': 'Đã xóa dữ liệu hoạt động của trẻ'}
+def parse_audit_page(raw: str | None) -> int:
+def audit_timezone(db: Session, parent: Parent) -> str:
+def format_audit_json(raw: str | None) -> str | None:
+def build_audit_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]:
+def audit_page(request: Request, db: DbDep, page: str | None = None) -> Response:
+def resolve_child_session_or_none(request: Request, db: Session, settings: Settings) -> cv.ChildSession | None:
+def child_today_page(request: Request, db: DbDep, settings: SettingsDep, period: str | None = None, date: str | None = None) -> Response:
+CHILD_CHANGES_PAGE_SIZE: Final[int] = 20
+CHILD_CHANGE_ACTION_LABELS: Final[dict[str, str]] = {'policy_created': 'Tạo bộ quy tắc ban đầu', 'policy_updated': 'Cập nhật quy tắc'}
+def build_child_change_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]:
+def child_rules_page(request: Request, db: DbDep, settings: SettingsDep) -> Response:
+def child_changes_page(request: Request, db: DbDep, settings: SettingsDep, page: str | None = None) -> Response:

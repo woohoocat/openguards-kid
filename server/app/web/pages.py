@@ -24,11 +24,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from common.models import Category, RequestStatus                # CHANGED: + RequestStatus
 
 from app import clock
-from app.deps import ApiError, get_current_parent, get_current_session, get_db
+from app.config import Settings
+from app.deps import ApiError, get_current_parent, get_current_session, get_db, get_settings_dep
 from app.models import Parent
 from app.models.tables import Child, ChildRequest                # NEW
 from app.routers.children import list_children
-from app.services import audit_view, report_service
+from app.services import audit_view, child_view as cv, report_service
 from app.services.ownership import get_owned_child
 from app.services.policy_service import get_latest_policy, policy_dict
 from app.services.request_service import request_dict           # NEW
@@ -54,6 +55,7 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 router = APIRouter(include_in_schema=False)
 
 DbDep = Annotated[Session, Depends(get_db)]
+SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 
 
 
@@ -838,3 +840,268 @@ def audit_page(request: Request, db: DbDep, page: str | None = None) -> Response
             "next_page": current + 1 if current < pages else None,
         },
     )
+
+
+def resolve_child_session_or_none(
+    request: Request, db: Session, settings: Settings
+) -> cv.ChildSession | None:
+    """Return the active child-view session from ``ogk_child_view``, or None."""
+    cookie = request.cookies.get(cv.CHILD_COOKIE_NAME)
+    try:
+        return cv.resolve_session(db, settings.token_secret, cookie, clock.now_ms())
+    except ApiError:
+        return None
+
+
+@router.get("/child", response_class=HTMLResponse, response_model=None)
+def child_today_page(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    period: str | None = None,
+    date: str | None = None,
+) -> Response:
+    """Child-view Today/Week summary page; 401 when session is missing or revoked."""
+    session = resolve_child_session_or_none(request, db, settings)
+    if session is None:
+        return render(
+            request,
+            "child/no_session.html",
+            {"title": "Mở lại từ khay hệ thống"},
+            status_code=401,
+        )
+    parsed = parse_report_query(period, date)
+    if parsed is None:
+        return render(
+            request,
+            "child/no_session.html",
+            {"title": "Dữ liệu không hợp lệ", "custom_message": INVALID_REPORT_MESSAGE},
+            status_code=422,
+        )
+    parsed_period, parsed_date = parsed
+    now = clock.now_ms()
+    me = cv.child_me(db, session.child_id)
+    summary = cv.summary_view(
+        db,
+        child_id=session.child_id,
+        period=parsed_period,
+        date=parsed_date,
+        now_ms=now,
+    )
+    req_page = cv.requests_view(db, child_id=session.child_id, limit=20, offset=0)
+    devices = [
+        {
+            "device_name": d["device_name"],
+            "online": (
+                d["last_seen_at"] is not None
+                and (now - d["last_seen_at"]) < CONNECTED_WINDOW_MS
+            ),
+            "quota_text": (
+                format_duration(d["quota_used_sec"])
+                if d["quota_used_sec"] is not None
+                else "Chưa có dữ liệu"
+            ),
+            "locked": d["locked"],
+        }
+        for d in summary["devices"]
+    ]
+    context: dict[str, Any] = {
+        "title": "Hôm nay em đã dùng gì",
+        "active_nav": "today",
+        "display_name": me["display_name"],
+        "timezone": me["timezone"],
+        "period": parsed_period,
+        "from_date_vi": format_date_vi(summary["from_date"]),
+        "to_date_vi": format_date_vi(summary["to_date"]),
+        "total_usage_text": format_duration(sum(d["usage_sec"] for d in summary["days"])),
+        "chart_bars": build_chart(summary["days"]),
+        "top_apps": [
+            {
+                "subject": x["subject"],
+                "duration_text": format_duration(x["duration_sec"]),
+            }
+            for x in summary["top_apps"]
+        ],
+        "top_domains": summary["top_domains"],
+        "blocked_apps": summary["blocked"]["apps"],
+        "blocked_domains": summary["blocked"]["domains"],
+        "devices": devices,
+        "requests": build_request_rows(req_page["items"], me["timezone"]),
+    }
+    return render(request, "child/today.html", context, status_code=200)
+
+CHILD_CHANGES_PAGE_SIZE: Final[int] = 20
+CHILD_CHANGE_ACTION_LABELS: Final[dict[str, str]] = {
+    "policy_created": "Tạo bộ quy tắc ban đầu",
+    "policy_updated": "Cập nhật quy tắc",
+}
+
+
+def _resolve_child_zone(tz_name: str) -> tzinfo:
+    """Resolve a timezone name to a tzinfo, falling back to UTC."""
+    try:
+        return ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError, TypeError, OSError):
+        return timezone.utc
+
+
+def build_child_change_rows(
+    items: list[dict[str, Any]], tz_name: str
+) -> list[dict[str, Any]]:
+    """Format child changelog items for display in the child's local timezone."""
+    zone = _resolve_child_zone(tz_name)
+    rows: list[dict[str, Any]] = []
+    for item in items:
+        try:
+            when_text = datetime.fromtimestamp(item["ts"] // 1000, tz=zone).strftime(
+                AUDIT_TIME_FORMAT
+            )
+        except (OverflowError, OSError, ValueError):
+            when_text = "—"
+        old_val = item.get("old")
+        new_val = item.get("new")
+        rows.append(
+            {
+                "time_text": when_text,
+                "actor_label": item["actor_label"],
+                "action_label": CHILD_CHANGE_ACTION_LABELS.get(item["action"], item["action"]),
+                "ip_text": item.get("ip") or "Đã ẩn sau 90 ngày",
+                "old_text": (
+                    json.dumps(old_val, ensure_ascii=False, indent=2)
+                    if old_val is not None
+                    else None
+                ),
+                "new_text": (
+                    json.dumps(new_val, ensure_ascii=False, indent=2)
+                    if new_val is not None
+                    else None
+                ),
+            }
+        )
+    return rows
+
+
+@router.get("/child/rules", response_class=HTMLResponse, response_model=None)
+def child_rules_page(request: Request, db: DbDep, settings: SettingsDep) -> Response:
+    """Child-view read-only rules page; 401 when session is missing or revoked."""
+    session = resolve_child_session_or_none(request, db, settings)
+    if session is None:
+        return render(
+            request,
+            "child/no_session.html",
+            {"title": "Mở lại từ khay hệ thống"},
+            status_code=401,
+        )
+    me = cv.child_me(db, session.child_id)
+    pol = cv.policy_view(db, session.child_id)
+    time_cfg = pol["time"]
+    apps_cfg = pol["apps"]
+    app_mode = apps_cfg["mode"]
+    app_mode_label = (
+        "Chặn các ứng dụng trong danh sách"
+        if app_mode == "blocklist"
+        else "Chỉ cho phép các ứng dụng trong danh sách"
+    )
+    safesearch_val = (
+        pol["web"]["safesearch"]
+        if isinstance(pol.get("web"), dict) and "safesearch" in pol["web"]
+        else pol.get("safesearch", True)
+    )
+    context: dict[str, Any] = {
+        "title": "Quy tắc của em",
+        "active_nav": "rules",
+        "display_name": me["display_name"],
+        "timezone": pol["timezone"],
+        "version": pol["version"],
+        "weekday_quota_text": format_duration(time_cfg["daily_quota_min"]["weekday"] * 60),
+        "weekend_quota_text": format_duration(time_cfg["daily_quota_min"]["weekend"] * 60),
+        "grace_sec": time_cfg["grace_sec"],
+        "idle_timeout_min": time_cfg["idle_timeout_sec"] // 60,
+        "group_budgets": [
+            {
+                "category": k,
+                "label": CATEGORY_LABELS.get(k, k),
+                "budget_text": format_duration(v * 60),
+            }
+            for k, v in time_cfg["group_budget_min"].items()
+        ],
+        "schedule_rows": build_schedule_rows(time_cfg["schedule"]),
+        "time_days": TIME_DAYS,
+        "app_mode": app_mode,
+        "app_mode_label": app_mode_label,
+        "app_rules": [
+            {
+                "name": r["name"],
+                "category_label": CATEGORY_LABELS.get(r["category"], r["category"]),
+                "action_label": ACTION_LABELS.get(r["action"], r["action"]),
+                "source_label": "Phụ huynh" if r["source"] == "parent" else "Mặc định",
+            }
+            for r in apps_cfg["rules"]
+        ],
+        "category_rules": [
+            {
+                "category": k,
+                "label": CATEGORY_LABELS.get(k, k),
+                "action": v,
+                "action_label": ACTION_LABELS.get(v, v),
+            }
+            for k, v in pol["category_actions"].items()
+        ],
+        "safesearch": bool(safesearch_val),
+        "parent_domains": [
+            {
+                "domain": d["domain"],
+                "category_label": CATEGORY_LABELS.get(d["category"], d["category"]),
+                "action_label": ACTION_LABELS.get(d["action"], d["action"]),
+                "subdomains": bool(d["subdomains"]),
+            }
+            for d in pol["parent_domains"]
+        ],
+        "fixed_exempt_hosts": list(ALWAYS_ALLOWED_FIXED),
+        "parent_always_allow": list(pol["always_allow"]),
+    }
+    return render(request, "child/rules.html", context, status_code=200)
+
+
+@router.get("/child/changes", response_class=HTMLResponse, response_model=None)
+def child_changes_page(
+    request: Request,
+    db: DbDep,
+    settings: SettingsDep,
+    page: str | None = None,
+) -> Response:
+    """Child-view policy changelog page; 401 when session is missing or revoked."""
+    session = resolve_child_session_or_none(request, db, settings)
+    if session is None:
+        return render(
+            request,
+            "child/no_session.html",
+            {"title": "Mở lại từ khay hệ thống"},
+            status_code=401,
+        )
+    current_page = parse_audit_page(page)
+    offset = min((current_page - 1) * CHILD_CHANGES_PAGE_SIZE, 2**63 - 1)
+    me = cv.child_me(db, session.child_id)
+    data = cv.changelog_page(
+        db,
+        child_id=session.child_id,
+        limit=CHILD_CHANGES_PAGE_SIZE,
+        offset=offset,
+    )
+    total = data["total"]
+    total_pages = max(1, (total + CHILD_CHANGES_PAGE_SIZE - 1) // CHILD_CHANGES_PAGE_SIZE)
+    has_prev = current_page > 1
+    has_next = (offset + len(data["items"])) < total
+    context: dict[str, Any] = {
+        "title": "Lịch sử thay đổi",
+        "active_nav": "changes",
+        "display_name": me["display_name"],
+        "timezone": me["timezone"],
+        "items": build_child_change_rows(data["items"], me["timezone"]),
+        "total": total,
+        "current_page": current_page,
+        "total_pages": total_pages,
+        "has_prev": has_prev,
+        "has_next": has_next,
+    }
+    return render(request, "child/changes.html", context, status_code=200)

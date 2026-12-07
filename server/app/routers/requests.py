@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -40,11 +40,21 @@ class DecisionBody(BaseModel):
     minutes: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
 
 
-def _list(db: DbSession, child_id: str, status: RequestStatus | None) -> list[dict[str, Any]]:
+def _list(
+    db: DbSession,
+    child_id: str,
+    status: RequestStatus | None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
     stmt = select(ChildRequest).where(ChildRequest.child_id == child_id)
     if status is not None:
         stmt = stmt.where(ChildRequest.status == status.value)
-    stmt = stmt.order_by(ChildRequest.created_at.desc(), ChildRequest.request_id.desc())
+    stmt = (
+        stmt.order_by(ChildRequest.created_at.desc(), ChildRequest.request_id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
     return [request_dict(r) for r in db.scalars(stmt)]
 
 
@@ -66,9 +76,11 @@ def list_device_requests(
     db: DbSession,
     device: Annotated[Device, Depends(get_current_device)],
     status: RequestStatus | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
 ) -> list[dict[str, Any]]:
     """Requests of the device's child (newest first), optionally filtered by status."""
-    return _list(db, device.child_id, status)
+    return _list(db, device.child_id, status, limit=limit, offset=offset)
 
 
 # --------------------------------------------------------------------------- parent side [S]
@@ -78,9 +90,11 @@ def list_child_requests(
     db: DbSession,
     parent: Annotated[Parent, Depends(get_current_parent)],
     status: RequestStatus | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
 ) -> list[dict[str, Any]]:
     child = get_owned_child(db, parent.parent_id, child_id)
-    return _list(db, child.child_id, status)
+    return _list(db, child.child_id, status, limit=limit, offset=offset)
 
 
 @router.post("/requests/{request_id}/decision")

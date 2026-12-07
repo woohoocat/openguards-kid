@@ -480,3 +480,10 @@ def audit_timezone(db: Session, parent: Parent) -> str:
 def format_audit_json(raw: str | None) -> str | None:
 def build_audit_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]:
 def audit_page(request: Request, db: DbDep, page: str | None = None) -> Response:
+def resolve_child_session_or_none(request: Request, db: Session, settings: Settings) -> cv.ChildSession | None:
+def child_today_page(request: Request, db: DbDep, settings: SettingsDep, period: str | None = None, date: str | None = None) -> Response:
+CHILD_CHANGES_PAGE_SIZE: Final[int] = 20
+CHILD_CHANGE_ACTION_LABELS: Final[dict[str, str]] = {'policy_created': 'Tạo bộ quy tắc ban đầu', 'policy_updated': 'Cập nhật quy tắc'}
+def build_child_change_rows(items: list[dict[str, Any]], tz_name: str) -> list[dict[str, Any]]:
+def child_rules_page(request: Request, db: DbDep, settings: SettingsDep) -> Response:
+def child_changes_page(request: Request, db: DbDep, settings: SettingsDep, page: str | None = None) -> Response:
